@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase'
 import { deviceApi } from '../api/deviceApi'
 
 export const BANTAY_PRESYO_URL = 'https://cagayandeoro.da.gov.ph/index.php/price-monitoring/'
+export const OPERATOR_TERMS_VERSION = '2026-11-30'
 
 export async function latestOperatorRequest() {
   const { data: { session } } = await supabase.auth.getSession()
@@ -13,10 +14,18 @@ export async function latestOperatorRequest() {
   return data
 }
 
-function encodeDocument(file) {
-  if (!file || !file.size || file.size > 3 * 1024 * 1024) {
-    throw new Error('Attach both documents, each no larger than 3 MB.')
+export function operatorDocumentError(file) {
+  if (!file || file.size < 8) return 'Choose a readable document.'
+  if (file.size > 3 * 1024 * 1024) return 'This file exceeds the 3 MB limit. Choose a smaller copy.'
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) && !/\.(pdf|jpe?g|png)$/i.test(file.name)) {
+    return 'Choose a PDF, JPG, or PNG file.'
   }
+  return ''
+}
+
+function encodeDocument(file) {
+  const validation = operatorDocumentError(file)
+  if (validation) throw new Error(validation)
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result.split(',')[1])
@@ -25,7 +34,10 @@ function encodeDocument(file) {
   })
 }
 
-export async function submitOperatorRequest(form) {
+export async function submitOperatorRequest(form, acceptedTermsVersion) {
+  if (acceptedTermsVersion !== OPERATOR_TERMS_VERSION) {
+    throw new Error('Accept the current application terms before submitting.')
+  }
   const [government_id, stall_document] = await Promise.all([
     encodeDocument(form.get('government_id')),
     encodeDocument(form.get('stall_document')),
@@ -33,6 +45,7 @@ export async function submitOperatorRequest(form) {
   const stall = form.get('stall').trim()
   const { data, error } = await supabase.rpc('request_operator_role', {
     stall, note: form.get('note').trim(), government_id, stall_document,
+    p_terms_version: acceptedTermsVersion,
   })
   if (error) throw new Error(error.message)
   return { id: data, requested_stall_number: stall, status: 'PENDING', documents_submitted: true }

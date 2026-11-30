@@ -125,7 +125,7 @@ export const api = {
   async adminRoleRequests() {
     const { data, error } = await supabase
       .from('role_requests')
-      .select('id, user_id, requested_stall_number, note, status, documents_submitted, created_at, profiles:user_id (full_name, email)')
+      .select('id, user_id, requested_stall_number, note, status, documents_submitted, terms_accepted_at, terms_version, created_at, profiles:user_id (full_name, email)')
       .eq('status', 'PENDING')
       .order('created_at', { ascending: true })
     if (error) throw new Error(error.message)

@@ -121,6 +121,13 @@ export default function AdminRoles() {
                   <p className="font-medium text-slate-900">{req.profiles?.full_name || 'Unnamed'}</p>
                   <p className="text-sm text-slate-500">{req.profiles?.email}</p>
                   {req.note && <p className="mt-2 text-sm leading-5 text-slate-600">{req.note}</p>}
+                  {req.terms_accepted_at && (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Terms accepted {new Date(req.terms_accepted_at).toLocaleString('en-PH', {
+                        dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila',
+                      })} (version {req.terms_version})
+                    </p>
+                  )}
                   {req.documents_submitted ? (
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-emerald-800">
                       {[['government_id', 'Download government ID'], ['stall_document', 'Download stall document']].map(([kind, label]) => (

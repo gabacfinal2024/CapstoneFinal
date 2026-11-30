@@ -1,4 +1,4 @@
--- Run as postgres against a test database with migrations 001–020 applied.
+-- Run as postgres against a test database with migrations 001–021 applied.
 begin;
 
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -21,10 +21,22 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007902
 do $$
 begin
   begin
-    perform public.request_operator_role('23', null, 'JVBERi0xLjQK', null);
+    perform public.request_operator_role('23', null, 'JVBERi0xLjQK', null, '2026-11-30');
     raise exception 'An application without both documents was accepted.';
   exception when raise_exception then
     if sqlerrm <> 'Attach both documents, each no larger than 3 MB.' then raise; end if;
+  end;
+  begin
+    perform public.request_operator_role('23', null, 'JVBERi0xLjQK', 'iVBORw0KGgoA');
+    raise exception 'A legacy client submitted an application without accepting the terms.';
+  exception when raise_exception then
+    if sqlerrm <> 'Update AgriResQ to review and accept the application terms before submitting.' then raise; end if;
+  end;
+  begin
+    perform public.request_operator_role('23', null, 'JVBERi0xLjQK', 'iVBORw0KGgoA', '2026-01-01');
+    raise exception 'An application used superseded terms.';
+  exception when raise_exception then
+    if sqlerrm <> 'Accept the current application terms before submitting.' then raise; end if;
   end;
   begin
     insert into public.iot_nodes (operator_id, device_token, stall_location)
@@ -41,7 +53,7 @@ begin
   end;
 end $$;
 
-select public.request_operator_role('23', 'Test application', 'JVBERi0xLjQK', 'iVBORw0KGgoA') as application_id \gset
+select public.request_operator_role('23', 'Test application', 'JVBERi0xLjQK', 'iVBORw0KGgoA', '2026-11-30') as application_id \gset
 select set_config('test.application_id', :'application_id', true);
 do $$
 begin
@@ -64,7 +76,7 @@ end $$;
 select public.admin_decide_role_request(:application_id, true);
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007904', true);
-select public.request_operator_role('25', null, 'JVBERi0xLjQK', 'iVBORw0KGgoA') as declined_id \gset
+select public.request_operator_role('25', null, 'JVBERi0xLjQK', 'iVBORw0KGgoA', '2026-11-30') as declined_id \gset
 select set_config('test.declined_id', :'declined_id', true);
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007901', true);
 select public.admin_reject_role_request(:declined_id, 'Permit needs renewal.');
@@ -80,6 +92,10 @@ begin
   if not exists (select 1 from public.role_requests where id = current_setting('test.application_id')::bigint
       and status = 'APPROVED' and decided_by = '00000000-0000-0000-0000-000000007901') then
     raise exception 'Missing approval audit.';
+  end if;
+  if not exists (select 1 from public.role_requests where id = current_setting('test.application_id')::bigint
+      and terms_version = '2026-11-30' and terms_accepted_at is not null) then
+    raise exception 'Missing terms acceptance audit.';
   end if;
   if not exists (select 1 from public.role_requests r join public.profiles p on p.id = r.user_id
       where r.id = current_setting('test.declined_id')::bigint and r.status = 'REJECTED'
