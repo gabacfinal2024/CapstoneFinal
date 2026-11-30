@@ -9,6 +9,7 @@ log = logging.getLogger(__name__)
 MESSAGING_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 PUSH_TEXT = {
     'AT_RISK_BATCH': ('Batch is at risk', 'Open AgriResQ to check your batch.'),
+    'PRICE_DROP': ('Saved listing price update', 'Open AgriResQ to see the latest price.'),
     'AT_RISK_LISTING': ('At-risk listing available', 'Open AgriResQ to view the rescue listing.'),
 }
 
@@ -25,7 +26,7 @@ def message_payload(delivery):
             'priority': 'HIGH',
             'ttl': '300s',
             'notification': {
-                'channel_id': 'agriresq_at_risk' if kind in PUSH_TEXT else 'agriresq_updates',
+                'channel_id': 'agriresq_at_risk' if kind.startswith('AT_RISK_') else 'agriresq_updates',
                 'default_sound': True,
                 'tag': f'agriresq-{notification_id}',
                 'visibility': 'PRIVATE',

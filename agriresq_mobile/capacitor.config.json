@@ -2,6 +2,11 @@
   "appId": "com.agriresq.app",
   "appName": "AgriResQ",
   "webDir": "dist",
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["alert", "sound"]
+    }
+  },
   "server": {
     "androidScheme": "http",
     "cleartext": true

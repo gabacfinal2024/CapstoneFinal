@@ -236,7 +236,7 @@ class AdminMonitoringTests(TestCase):
                 self.assertEqual(expired.status_code, 400)
                 self.assertEqual(expired.json(), {'scan': 'This scan has expired. Run a new scan to publish a listing.'})
             with as_user(ADMIN):
-                self.assertEqual(self.app.post(url).status_code, 400)
+                self.assertEqual(self.app.post(url).status_code, 403)
             with as_user(BUYER):
                 self.assertEqual(self.app.post(url).status_code, 403)
             update.assert_called_once_with('products', {'id': 30}, {'scan_listing_deadline': deadline.isoformat()})
@@ -342,10 +342,10 @@ class AdminMonitoringTests(TestCase):
         second_operator_id = '33333333-3333-3333-3333-333333333333'
         profiles = {
             OPERATOR.id: {
-                'id': OPERATOR.id, 'role': 'STALL_OPERATOR', 'stall_number': '199', 'is_active': True,
+                'id': OPERATOR.id, 'role': 'STALL_OPERATOR', 'is_verified': True, 'stall_number': '199', 'is_active': True,
             },
             second_operator_id: {
-                'id': second_operator_id, 'role': 'STALL_OPERATOR', 'stall_number': '76', 'is_active': True,
+                'id': second_operator_id, 'role': 'STALL_OPERATOR', 'is_verified': True, 'stall_number': '76', 'is_active': True,
             },
         }
 
@@ -395,7 +395,7 @@ class AdminMonitoringTests(TestCase):
             }, format='json')
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn('active stall operator', str(response.json()))
+        self.assertIn('active, verified stall operator', str(response.json()))
 
     def test_operator_cannot_choose_another_owner_for_pairing(self):
         other_id = '33333333-3333-3333-3333-333333333333'
@@ -414,7 +414,7 @@ class AdminMonitoringTests(TestCase):
 
 
 class MonitorsAndGalleryTests(TestCase):
-    SECOND = SupabaseUser('44444444-4444-4444-4444-444444444444', 'second@example.com', 'STALL_OPERATOR')
+    SECOND = SupabaseUser('44444444-4444-4444-4444-444444444444', 'second@example.com', 'STALL_OPERATOR', is_verified=True)
 
     def setUp(self):
         from datetime import timedelta
@@ -438,8 +438,8 @@ class MonitorsAndGalleryTests(TestCase):
         return mock.patch('api.device_views.find_profile', return_value=person)
 
     def test_a_camera_works_with_only_its_owner_and_can_be_shared_with_one_person(self):
-        person = {'id': self.SECOND.id, 'full_name': 'Second', 'email': 'second@example.com', 'role': 'STALL_OPERATOR'}
-        third = {'id': '55555555-5555-5555-5555-555555555555', 'full_name': 'Third', 'email': 't@example.com', 'role': 'STALL_OPERATOR'}
+        person = {'id': self.SECOND.id, 'full_name': 'Second', 'email': 'second@example.com', 'role': 'STALL_OPERATOR', 'is_verified': True, 'is_active': True}
+        third = {'id': '55555555-5555-5555-5555-555555555555', 'full_name': 'Third', 'email': 't@example.com', 'role': 'STALL_OPERATOR', 'is_verified': True, 'is_active': True}
         with as_user(OPERATOR):
             alone = self.app.get(f'/api/devices/{self.cam.id}/').json()
             # nobody is required to share it: no warning, the owner has full use
@@ -473,7 +473,7 @@ class MonitorsAndGalleryTests(TestCase):
             self.assertEqual(self.app.get(f'/api/devices/{self.other.id}/').status_code, 404)
 
     def test_shared_person_can_leave_but_not_remove_others(self):
-        third = SupabaseUser('55555555-5555-5555-5555-555555555555', 't@example.com', 'STALL_OPERATOR')
+        third = SupabaseUser('55555555-5555-5555-5555-555555555555', 't@example.com', 'STALL_OPERATOR', is_verified=True)
         DeviceMonitor.objects.create(device=self.cam, user_id=self.SECOND.id)
         DeviceMonitor.objects.create(device=self.cam, user_id=third.id)
         base = f'/api/devices/{self.cam.id}/monitors/'
@@ -486,7 +486,7 @@ class MonitorsAndGalleryTests(TestCase):
         with as_user(OPERATOR):
             for person, text in ((None, 'No AgriResQ account'),
                                  ({'id': 'x', 'role': 'RESCUE_BUYER', 'email': 'b@b.co'}, 'stall operators'),
-                                 ({'id': OPERATOR.id, 'role': 'STALL_OPERATOR', 'email': 'op@example.com'},
+                                 ({'id': OPERATOR.id, 'role': 'STALL_OPERATOR', 'is_verified': True, 'email': 'op@example.com'},
                                   'already owns this device')):
                 with self.lookup(person):
                     r = self.app.post(f'/api/devices/{self.cam.id}/monitors/', {'email': 'x@y.co'}, format='json')
@@ -501,7 +501,7 @@ class MonitorsAndGalleryTests(TestCase):
         )
         shared_operator = {
             'id': self.other.operator_id, 'full_name': 'Stall 76 Operator',
-            'email': 'stall76@example.com', 'role': 'STALL_OPERATOR',
+            'email': 'stall76@example.com', 'role': 'STALL_OPERATOR', 'is_verified': True, 'is_active': True,
             'stall_number': '76', 'is_active': True,
         }
         with as_user(OPERATOR), mock.patch.object(device_views, 'find_profile', return_value=shared_operator):
@@ -527,7 +527,7 @@ class MonitorsAndGalleryTests(TestCase):
     def test_admin_can_share_camera_with_another_stall(self):
         shared_operator = {
             'id': self.other.operator_id, 'full_name': 'Stall 76 Operator',
-            'email': 'stall76@example.com', 'role': 'STALL_OPERATOR', 'is_active': True,
+            'email': 'stall76@example.com', 'role': 'STALL_OPERATOR', 'is_verified': True, 'is_active': True,
         }
         with as_user(ADMIN), mock.patch.object(device_views, 'find_profile', return_value=shared_operator):
             response = self.app.post(
@@ -537,7 +537,7 @@ class MonitorsAndGalleryTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()['monitors'][0]['user_id'], self.other.operator_id)
 
-        shared_user = SupabaseUser(self.other.operator_id, shared_operator['email'], 'STALL_OPERATOR')
+        shared_user = SupabaseUser(self.other.operator_id, shared_operator['email'], 'STALL_OPERATOR', is_verified=True)
         with as_user(shared_user):
             devices = self.app.get('/api/devices/').json()
         self.assertIn(self.cam.id, {device['id'] for device in devices})
@@ -624,10 +624,11 @@ class MonitorsAndGalleryTests(TestCase):
         self.assertTrue(DeviceScan.objects.filter(pk=self.s1.pk).exists())
 
 
+@mock.patch.object(device_views, 'pairing_operator_is_verified', return_value=True)
 class SensorNodeTests(TestCase):
     """A plain ESP32 + DHT22 pairs like a camera and shows up with readings."""
 
-    def test_sensor_node_pairs_reports_and_is_visible_to_admin(self):
+    def test_sensor_node_pairs_reports_and_is_visible_to_admin(self, _verified):
         from django.utils import timezone
         from datetime import timedelta
         from .models import PairingCode
@@ -651,7 +652,7 @@ class SensorNodeTests(TestCase):
         self.assertEqual((body['kind'], body['online'], body['latest_reading']['temperature_c']), ('SENSOR', True, 31.4))
         self.assertTrue(body['ip'])
 
-    def test_a_camera_claim_stays_a_camera(self):
+    def test_a_camera_claim_stays_a_camera(self, _verified):
         from django.utils import timezone
         from datetime import timedelta
         from .models import PairingCode
@@ -807,7 +808,7 @@ class FreshnessAnalysisTests(TestCase):
         self.assertEqual(self.get(ADMIN, dict(self.product, is_listed=False)).status_code, 200)
 
     def test_another_operator_gets_no_sensor_part_of_a_batch_they_do_not_own(self):
-        other = SupabaseUser('66666666-6666-6666-6666-666666666666', 'o@example.com', 'STALL_OPERATOR')
+        other = SupabaseUser('66666666-6666-6666-6666-666666666666', 'o@example.com', 'STALL_OPERATOR', is_verified=True)
         self.assertNotIn('climate', self.get(other).json())
 
 

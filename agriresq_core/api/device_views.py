@@ -40,7 +40,7 @@ from django.db.models import Q
 
 from .models import BatchClock, BatchSensorLink, DEVICE_CROP_TYPES, Device, DeviceMonitor, DeviceReading, DeviceScan, PairingCode
 from .spoilage_engine import calculate_vpd, validate_sensor_reading
-from .supabase_auth import IsOperatorOrAdminReadOnly, SupabaseAuthentication, SupabaseUser, find_profile
+from .supabase_auth import IsOperatorOrAdminReadOnly, IsStallOperator, SupabaseAuthentication, SupabaseUser, find_profile
 from .views import ImageParser
 
 PAIRING_TTL = timedelta(minutes=20)
@@ -108,6 +108,18 @@ def device_access(user, device):
     if DeviceMonitor.objects.filter(device=device, user_id=user.id).exists():
         return 'monitor'
     return None
+
+
+def verified_operator_profile(profile):
+    return (profile.get('role') == 'STALL_OPERATOR' and profile.get('is_active') is True
+            and profile.get('is_verified') is True)
+
+
+def pairing_operator_is_verified(operator_id):
+    if not has_service_key():
+        return None
+    profiles = supabase_select('profiles', {'id': operator_id}, 'role,is_active,is_verified')
+    return bool(profiles and verified_operator_profile(profiles[0]))
 
 
 def operator_devices(operator_id):
@@ -205,14 +217,14 @@ class PairingCreateView(OperatorView):
                                 status=status.HTTP_503_SERVICE_UNAVAILABLE)
             try:
                 profiles = supabase_select(
-                    'profiles', {'id': operator_id}, 'id,role,stall_number,is_active',
+                    'profiles', {'id': operator_id}, 'id,role,stall_number,is_active,is_verified',
                 )
             except (OSError, ValueError):
                 return Response({'detail': 'Could not verify the selected stall operator.'},
                                 status=status.HTTP_502_BAD_GATEWAY)
             profile = profiles[0] if profiles else None
-            if not profile or profile.get('role') != 'STALL_OPERATOR' or profile.get('is_active') is not True:
-                raise ValidationError({'operator_id': 'Choose an active stall operator account.'})
+            if not profile or not verified_operator_profile(profile):
+                raise ValidationError({'operator_id': 'Choose an active, verified stall operator account.'})
             if not stall_location:
                 stall_number = str(profile.get('stall_number') or '').strip()
                 if not stall_number:
@@ -606,6 +618,16 @@ class DeviceClaimView(APIView):
             return Response({'detail': 'This code was already used by another device.'},
                             status=status.HTTP_409_CONFLICT)
 
+        try:
+            verified = pairing_operator_is_verified(pairing.operator_id)
+        except (OSError, ValueError):
+            return Response({'detail': 'Could not verify the operator.'}, status=status.HTTP_502_BAD_GATEWAY)
+        if verified is None:
+            return Response({'detail': 'Operator verification is temporarily unavailable.'},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if not verified:
+            raise PermissionDenied('An active, verified stall operator must own this device.')
+
         # A camera that is re-paired (new owner, or after Forget Wi-Fi) keeps its history
         # only when it stays with the same operator.
         device = Device.objects.filter(mac=mac).first()
@@ -752,7 +774,7 @@ class DeviceMonitorsView(OperatorView):
             raise ValidationError({'email': 'No AgriResQ account uses that email. They need to register first.'})
         if person['id'] == device.operator_id:
             raise ValidationError({'email': 'That operator already owns this device.'})
-        if person.get('role') != 'STALL_OPERATOR' or person.get('is_active') is False:
+        if not verified_operator_profile(person):
             raise ValidationError({'email': 'Only active stall operators can use a shared device.'})
         DeviceMonitor.objects.get_or_create(
             device=device, user_id=person['id'],
@@ -1026,16 +1048,13 @@ class ScanGalleryView(APIView):
 class BatchListingScanView(APIView):
     """Verify the source scan against the hub clock before Supabase can publish a batch."""
     authentication_classes = [SupabaseAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsStallOperator]
 
     def post(self, request, product_id):
-        if request.user.role not in ('STALL_OPERATOR', 'ADMIN'):
-            raise PermissionDenied('Only stall operators and administrators can publish batches.')
         if not has_service_key():
             return Response({'detail': 'Scan verification is temporarily unavailable.'},
                             status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        operator_id = None if request.user.role == 'ADMIN' else request.user.id
-        product = verified_product(product_id, operator_id)
+        product = verified_product(product_id, request.user.id)
         now = timezone.now()
         scan = DeviceScan.objects.select_related('device').filter(pk=product.get('source_scan_id')).first()
         valid_scan = (

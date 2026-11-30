@@ -41,7 +41,7 @@ export default function Messages() {
             const listing = t.marketplace_listings
             const other = user?.id === t.operator_id ? t.buyer : t.operator
             const quantity = Number(product?.quantity_kg) || 0
-            const perKg = product?.current_price_per_kg ?? (quantity ? Number(listing?.listed_price || 0) / quantity : listing?.listed_price)
+            const perKg = listing ? (quantity ? Number(listing.listed_price) / quantity : listing.listed_price) : product?.current_price_per_kg
             return (
               <Link key={t.id} to={`/chat/${t.id}`} className="thread-card card">
                 <div className="thread-avatar">💬</div>

@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.parsers import BaseParser, MultiPartParser
-from rest_framework.exceptions import ParseError
+from rest_framework.exceptions import ParseError, PermissionDenied
 
 from .authentication import IoTDeviceAuthentication
 from .models import (
@@ -225,7 +225,9 @@ class CropBatchViewSet(viewsets.ModelViewSet):
         return qs.filter(is_listed=True).exclude(freshness_status='RED')
 
     def perform_create(self, serializer):
-        wp = self.request.user.wholesaler_profile
+        wp = getattr(self.request.user, 'wholesaler_profile', None)
+        if wp is None or not wp.is_verified:
+            raise PermissionDenied('A verified stall operator is required.')
         serializer.save(wholesaler=wp)
 
 
@@ -351,7 +353,9 @@ class IoTNodeViewSet(viewsets.ModelViewSet):
         return IoTNode.objects.none()
 
     def perform_create(self, serializer):
-        wp = self.request.user.wholesaler_profile
+        wp = getattr(self.request.user, 'wholesaler_profile', None)
+        if wp is None or not wp.is_verified:
+            raise PermissionDenied('A verified stall operator is required.')
         serializer.save(
             wholesaler=wp,
             device_token=IoTNode.generate_token(),
@@ -420,40 +424,43 @@ class IotAnalyzeProductView(APIView):
         crop_type = request.data.get('crop_type', 'EGGPLANT').upper()
         quantity_kg = request.data.get('quantity_kg', 10)
         base_price = request.data.get('base_price_per_kg', 30)
-        operator_id = request.data.get('operator_id')
-
         if not image:
             return Response({'error': 'Image required from ESP32-CAM.'}, status=400)
 
         from .vision import analyze_crop_image
-        from .supabase_client import supabase_insert
-        from decimal import Decimal
+        from .device_views import verified_operator_profile
+        from .supabase_client import supabase_insert, supabase_select
+
+        wholesaler = request.auth.wholesaler
+        if not wholesaler.is_verified:
+            raise PermissionDenied('The device must belong to a verified stall operator.')
+        try:
+            profiles = supabase_select('profiles', {'email': wholesaler.user.email}, 'id,role,is_active,is_verified')
+        except (OSError, ValueError):
+            return Response({'detail': 'Operator verification is temporarily unavailable.'}, status=503)
+        if len(profiles) != 1 or not verified_operator_profile(profiles[0]):
+            raise PermissionDenied('The device owner must have a verified stall operator account.')
 
         result = analyze_crop_image(image.read(), crop_type)
         if not result['detected'] or result['crop_mismatch']:
             return Response(result, status=200)     # nothing to save: no eggplant/cucumber/carrot in view
         status = result['freshness_status']
-        discount = {'GREEN': 0, 'AMBER': 30, 'RED': 100}[status]
-        current_price = float(base_price) * (1 - discount / 100)
-
-        iot_node = request.auth
-        op_id = operator_id or str(getattr(iot_node.wholesaler.user, 'id', ''))
 
         try:
             product = supabase_insert('products', {
-                'operator_id': op_id,
-                'iot_node_id': iot_node.id,
+                'operator_id': profiles[0]['id'],
                 'crop_type': crop_type,
                 'quantity_kg': quantity_kg,
                 'base_price_per_kg': base_price,
-                'current_price_per_kg': current_price,
-                'discount_percent': discount,
+                'current_price_per_kg': base_price,
+                'discount_percent': 0,
+                'auto_discount_enabled': False,
                 'freshness_status': status,
                 'freshness_percent': result['freshness_percent'],
                 'predicted_shelf_life': result['days_to_spoil'],
                 'ml_confidence': result['ml_confidence'],
                 'harvest_datetime': timezone.now().isoformat(),
-                'is_listed': status != 'RED',
+                'is_listed': False,
             })
             result['product_id'] = product.get('id')
         except Exception as exc:

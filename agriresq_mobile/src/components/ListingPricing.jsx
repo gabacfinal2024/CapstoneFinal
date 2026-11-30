@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react'
+import { activeBenchmark, BANTAY_PRESYO_URL, pesoPrice, saveListing } from '../api/panelWorkflows'
+import './PanelWorkflows.css'
+
+export function BenchmarkReference({ crop }) {
+  const [result, setResult] = useState(null)
+  useEffect(() => {
+    let alive = true
+    activeBenchmark(crop).then((row) => {
+      if (alive) setResult({ crop, row })
+    }).catch(() => { if (alive) setResult({ crop, failed: true }) })
+    return () => { alive = false }
+  }, [crop])
+
+  const sameCrop = result?.crop === crop
+  const row = sameCrop && result.row
+  return (
+    <aside className="panel-benchmark" aria-label="Reference price">
+      <strong>DA-RFO 10 Bantay Presyo</strong>
+      {!sameCrop ? <span>Loading reference price…</span> : result.failed ? (
+        <span>Could not load the benchmark.</span>
+      ) : row ? (
+        <>
+          <span>{pesoPrice(row.low_price_per_kg)}{Number(row.high_price_per_kg) !== Number(row.low_price_per_kg)
+            ? '–' + pesoPrice(row.high_price_per_kg) : ''} per kg · {row.market}, Cagayan de Oro</span>
+          <small>{row.frequency === 'DAILY' ? row.period_start : row.period_start + ' to ' + row.period_end} · Advisory reference</small>
+        </>
+      ) : <span>No active Cagayan de Oro report on file for this crop.</span>}
+      <a href={row ? row.source_url : BANTAY_PRESYO_URL} target="_blank" rel="noreferrer">View Bantay Presyo source</a>
+    </aside>
+  )
+}
+
+export function RescueDiscountFields({ atRisk, currentPrice, enabled, setEnabled, price, setPrice }) {
+  if (!atRisk) return null
+  const regular = Number(currentPrice)
+  const rescue = Number(price)
+  const valid = price !== '' && rescue >= 0 && rescue < regular
+  return (
+    <>
+      <label className="panel-checkbox">
+        <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+        Apply rescue discount
+      </label>
+      {enabled && (
+        <>
+          <label>Discounted price for this batch (₱)
+            <input type="number" step="0.01" min="0" max={Math.max(0, regular - 0.01).toFixed(2)}
+              value={price} onChange={(event) => setPrice(event.target.value)} required />
+          </label>
+          <small>{valid ? (100 * (regular - rescue) / regular).toFixed(2) + '% off' : 'Enter a price below the regular batch price.'}</small>
+        </>
+      )}
+    </>
+  )
+}
+
+export default function ListingPricing({ batch, listing, onSaved }) {
+  const [currentPrice, setCurrentPrice] = useState(() => listing?.current_price
+    ?? (Number(batch.base_price_per_kg) * Number(batch.quantity_kg)).toFixed(2))
+  const [enabled, setEnabled] = useState(Boolean(listing?.discount_enabled))
+  const [price, setPrice] = useState(listing?.discount_enabled ? listing.listed_price : '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const atRisk = batch.freshness_status === 'AMBER'
+  const active = listing?.listing_status === 'ACTIVE' && Date.parse(listing.expires_at) > Date.now()
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setMessage('')
+    setBusy(true)
+    try {
+      const saved = await saveListing(batch.id, currentPrice, atRisk && enabled, price)
+      onSaved(saved)
+      setMessage(active ? 'Listing price updated.' : 'Listing published.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="panel-workflow">
+      <h2>{active ? 'Listing pricing' : 'Publish to marketplace'}</h2>
+      <form className="panel-fields" onSubmit={submit}>
+        <label>Regular price for {batch.quantity_kg} kg (₱)
+          <input type="number" step="0.01" min="0" value={currentPrice}
+            onChange={(event) => setCurrentPrice(event.target.value)} required />
+        </label>
+        <BenchmarkReference crop={batch.crop_type} />
+        <RescueDiscountFields atRisk={atRisk} currentPrice={currentPrice} enabled={enabled}
+          setEnabled={setEnabled} price={price} setPrice={setPrice} />
+        {!atRisk && <small>Rescue discounts become available when this batch is marked At-Risk.</small>}
+        {error && <p className="panel-error" role="alert">{error}</p>}
+        {message && <p role="status">{message}</p>}
+        <button type="submit" className="panel-action" disabled={busy}>
+          {busy ? 'Saving…' : active ? 'Save listing price' : 'Publish listing'}
+        </button>
+      </form>
+    </section>
+  )
+}

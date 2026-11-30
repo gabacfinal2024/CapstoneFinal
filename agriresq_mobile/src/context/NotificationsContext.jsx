@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api/supabaseApi'
 import { useAuth } from './AuthContext'
 import usePolling from '../hooks/usePolling'
+import useAndroidPush, { isAndroid } from '../hooks/useAndroidPush'
 import { alertDeviceId } from '../utils/sensorAlert'
 
 const NotificationsContext = createContext({
@@ -22,12 +23,11 @@ const canNotify = () => typeof window !== 'undefined' && window.isSecureContext 
 
 /**
  * Keeps the unread count live and announces new notifications (new batch listed, new message ...)
- * as a banner inside the app, plus a phone/browser notification when the page is in the background
- * and the user allowed it. Realtime when enabled in Supabase (supabase/005_notification_triggers.sql),
- * with a 20 second refresh as a safety net.
+ * as an in-app banner. Android push delivery runs on the server. Browser alerts depend on
+ * page visibility and permission. Realtime updates use a 20-second refresh as a fallback.
  */
 export function NotificationsProvider({ children }) {
-  const { user } = useAuth()
+  const { user, loading } = useAuth()
   const navigate = useNavigate()
   const [items, setItems] = useState([])
   const [toast, setToast] = useState(null)
@@ -52,7 +52,10 @@ export function NotificationsProvider({ children }) {
       const iotAlert = { device_id: deviceId, product_id: n.product_id, message: n.message }
       return navigate(deviceId ? `/devices/${deviceId}` : '/devices', { state: { iotAlert } })
     }
-    if ((n.notification_type === 'MARKETPLACE' || n.notification_type === 'PRICE_DROP') && n.product_id) {
+    if (n.notification_type === 'AT_RISK_BATCH' && n.product_id) {
+      return navigate(`/batch/${n.product_id}`)
+    }
+    if (['MARKETPLACE', 'PRICE_DROP', 'AT_RISK_LISTING'].includes(n.notification_type) && n.product_id) {
       try {
         const listing = await api.getListingByProduct(n.product_id)
         if (listing?.id) return navigate(`/produce/${listing.id}`)
@@ -64,12 +67,24 @@ export function NotificationsProvider({ children }) {
     return navigate('/notifications')
   }, [navigate])
 
+  const openFromPush = useCallback(async (id) => {
+    try {
+      const notification = await api.getNotification(id)
+      if (notification) return openNotification(notification)
+    } catch {
+      // Keep the inbox reachable when the notification was removed or the phone is offline.
+    }
+    navigate('/notifications')
+  }, [navigate, openNotification])
+  const { supported: androidSupported, permission: androidPermission, enable: enableAndroidAlerts } =
+    useAndroidPush(user, loading, openFromPush)
+
   const announce = useCallback((n) => {
     if (!announced.current) announced.current = new Set()
     if (announced.current.has(n.id)) return
     announced.current.add(n.id)
     setToast(n)
-    if (canNotify() && Notification.permission === 'granted' && document.hidden) {
+    if (!isAndroid && canNotify() && Notification.permission === 'granted' && document.hidden) {
       try {
         const notification = new Notification(n.title, { body: n.message, tag: `agriresq-${n.id}` })
         notification.onclick = () => {
@@ -150,10 +165,11 @@ export function NotificationsProvider({ children }) {
     openNotification,
     acknowledgeThread,
     refresh,
-    alertsSupported: canNotify(),
-    alertsPermission: permission,
-    enableAlerts,
-  }), [items, toast, openNotification, acknowledgeThread, refresh, permission, enableAlerts])
+    alertsSupported: isAndroid ? androidSupported : canNotify(),
+    alertsPermission: isAndroid ? androidPermission : permission,
+    enableAlerts: isAndroid ? enableAndroidAlerts : enableAlerts,
+  }), [items, toast, openNotification, acknowledgeThread, refresh, permission, enableAlerts,
+    androidSupported, androidPermission, enableAndroidAlerts])
 
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>
 }

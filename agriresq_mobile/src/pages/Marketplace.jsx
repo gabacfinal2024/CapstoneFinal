@@ -116,8 +116,8 @@ export default function Marketplace() {
 
   const sorted = [...filtered].sort((a, b) => {
     if (sort === 'newest') return new Date(b.created_at) - new Date(a.created_at)
-    if (sort === 'price_asc') return (a.listed_price || a.products?.current_price_per_kg || 0) - (b.listed_price || b.products?.current_price_per_kg || 0)
-    if (sort === 'price_desc') return (b.listed_price || b.products?.current_price_per_kg || 0) - (a.listed_price || a.products?.current_price_per_kg || 0)
+    if (sort === 'price_asc') return (a.listed_price ?? 0) - (b.listed_price ?? 0)
+    if (sort === 'price_desc') return (b.listed_price ?? 0) - (a.listed_price ?? 0)
     if (sort === 'freshness') return (b.products?.freshness_percent || 0) - (a.products?.freshness_percent || 0)
     return 0
   })

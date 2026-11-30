@@ -3,12 +3,15 @@ import { useEffect, useState } from 'react'
 import { BackLink } from '../context/BackNavigationContext'
 import { api } from '../api/supabaseApi'
 import { useNotifications } from '../context/NotificationsContext'
+import { isAndroid } from '../hooks/useAndroidPush'
 import { formatDateTime } from '../utils/helpers'
 import './Notifications.css'
 
 const TYPE_ICONS = {
   IOT_ALERT: '🌡️',
   STATUS_CHANGE: '⚠️',
+  AT_RISK_BATCH: '⚠️',
+  AT_RISK_LISTING: '⚠️',
   NEW_MESSAGE: '💬',
   MARKETPLACE: '🛒',
   ORDER_UPDATE: '📦',
@@ -43,7 +46,15 @@ export default function Notifications() {
             <button onClick={markAll} className="mark-read">Mark all read</button>
           </div>
           {alertsSupported && alertsPermission === 'default' && (
-            <button type="button" className="alerts-btn" onClick={enableAlerts}>🔔 Alert me on this phone when the app is in the background</button>
+            <button type="button" className="alerts-btn" onClick={enableAlerts}>
+              {isAndroid ? 'Enable phone notifications with sound' : 'Alert me when the page is in the background'}
+            </button>
+          )}
+          {isAndroid && alertsSupported && alertsPermission === 'error' && (
+            <button type="button" className="alerts-btn" onClick={enableAlerts}>Retry phone notification setup</button>
+          )}
+          {isAndroid && alertsSupported && alertsPermission === 'denied' && (
+            <p>Allow AgriResQ notifications in Android settings to receive phone alerts.</p>
           )}
         </header>
 

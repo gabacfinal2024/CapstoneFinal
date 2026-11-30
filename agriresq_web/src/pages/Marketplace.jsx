@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import PageTitle from '../components/PageTitle';
 import { Link } from 'react-router-dom';
 import { api } from '../api/supabaseApi';
-import { adminCancelListing, adminListBatch, buyerCount, dealHistory, listableBatches } from '../api/dealsApi';
+import { adminCancelListing, buyerCount, dealHistory } from '../api/dealsApi';
 import Modal from '../components/Modal';
 import PairedSensorRow from '../components/PairedSensorRow';
 import { buyerTypeLabel, cropEmoji, daysUntil, fmtDate, fmtTime, freshnessMeta, isToday, peso, titleCase } from '../lib/format';
@@ -61,99 +61,6 @@ function Stat({ label, value, note, valueClass }) {
   );
 }
 
-/** Pick any batch that is not listed yet and put it on the marketplace on behalf of its operator. */
-function NewListingModal({ onClose, onDone }) {
-  const [batches, setBatches] = useState(null);
-  const [loadError, setLoadError] = useState('');
-  const [q, setQ] = useState('');
-  const [selected, setSelected] = useState(null);
-  const [days, setDays] = useState(3);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let alive = true;
-    listableBatches()
-      .then((list) => { if (alive) setBatches(list); })
-      .catch((err) => { if (alive) { setLoadError(err.message); setBatches([]); } });
-    return () => { alive = false; };
-  }, []);
-
-  const shown = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    return (batches || []).filter((p) => !term
-      || [p.id, p.crop_type, p.profiles?.full_name, p.profiles?.stall_number].some((v) => String(v ?? '').toLowerCase().includes(term)));
-  }, [batches, q]);
-
-  const submit = async () => {
-    if (!selected) return;
-    setBusy(true);
-    setError('');
-    try {
-      await adminListBatch(selected, Number(days));
-      await onDone();
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      title="New marketplace listing"
-      onClose={busy ? undefined : onClose}
-      wide
-      footer={(
-        <>
-          <button type="button" onClick={onClose} disabled={busy} className="px-5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-          <button type="button" onClick={submit} disabled={!selected || busy} className="px-5 py-2.5 bg-[#2A6B48] text-white rounded-lg text-sm font-bold hover:bg-[#1f5035] disabled:opacity-50">
-            {busy ? 'Listing…' : 'List batch'}
-          </button>
-        </>
-      )}
-    >
-      <p className="text-sm text-slate-500 mb-4">Choose a batch that is not on the marketplace yet. It is listed at its current price on behalf of its stall operator.</p>
-      <div className="flex flex-wrap gap-3 mb-4">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search batch, crop, operator, stall…" aria-label="Search batches" className={`${inputCls} flex-1 min-w-[200px]`} />
-        <label className="flex items-center gap-2 text-sm text-slate-600">
-          Listed for
-          <select value={days} onChange={(e) => setDays(e.target.value)} className={selectCls} aria-label="Listing duration">
-            {[1, 2, 3, 5, 7].map((d) => <option key={d} value={d}>{d} day{d === 1 ? '' : 's'}</option>)}
-          </select>
-        </label>
-      </div>
-
-      {loadError && <p role="alert" className="text-sm text-rose-600 mb-3">Could not load batches: {loadError}</p>}
-      {batches === null && <p className="text-sm text-slate-400 animate-pulse py-6 text-center">Loading batches…</p>}
-      {batches && !loadError && shown.length === 0 && (
-        <p className="text-sm text-slate-400 py-6 text-center">{batches.length === 0 ? 'Every eligible batch is already listed.' : 'No batch matches your search.'}</p>
-      )}
-
-      <ul className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden" role="radiogroup" aria-label="Batches that can be listed">
-        {shown.map((p) => {
-          const meta = freshnessMeta(p.freshness_status);
-          return (
-            <li key={p.id}>
-              <label className={`flex items-center gap-3 p-3 cursor-pointer hover:bg-slate-50 ${selected === p.id ? 'bg-emerald-50' : ''}`}>
-                <input type="radio" name="batch" checked={selected === p.id} onChange={() => setSelected(p.id)} className="accent-emerald-600" />
-                <span className="text-2xl">{cropEmoji(p.crop_type)}</span>
-                <span className="flex-1 min-w-0">
-                  <span className="block font-bold text-slate-800 text-sm">{titleCase(p.crop_type)} · Batch #{p.id}</span>
-                  <span className="block text-xs text-slate-500 truncate">
-                    {p.profiles?.full_name || 'Unknown operator'}{p.profiles?.stall_number ? ` · Stall ${p.profiles.stall_number}` : ''} · {p.quantity_kg} kg · {peso(p.current_price_per_kg, 2)}/kg
-                  </span>
-                </span>
-                <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${meta.badge}`}>{meta.label}</span>
-              </label>
-            </li>
-          );
-        })}
-      </ul>
-      {error && <p role="alert" className="text-sm text-rose-600 mt-3">{error}</p>}
-    </Modal>
-  );
-}
-
 const Marketplace = () => {
   const [listings, setListings] = useState([]);
   const [deals, setDeals] = useState([]);
@@ -173,7 +80,6 @@ const Marketplace = () => {
   const [dealPeriod, setDealPeriod] = useState('ALL');
   const [dealLimit, setDealLimit] = useState(DEALS_PAGE);
 
-  const [showNew, setShowNew] = useState(false);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -267,12 +173,6 @@ const Marketplace = () => {
     }
   };
 
-  const onListed = async () => {
-    setShowNew(false);
-    setNotice('Batch listed on the marketplace.');
-    await refresh();
-  };
-
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center h-[70vh] text-slate-400 animate-pulse">
@@ -290,9 +190,6 @@ const Marketplace = () => {
           <PageTitle>Rescue Marketplace</PageTitle>
           <p className="text-slate-500 text-sm mt-1">Freshness-verified surplus listings from every stall - Bulua WBIT - Live Data</p>
         </div>
-        <button type="button" onClick={() => { setActionError(''); setShowNew(true); }} className="px-5 py-2.5 bg-[#2A6B48] text-white rounded-lg text-sm font-bold hover:bg-[#1f5035] shadow-sm transition-colors">
-          + New listing
-        </button>
       </div>
 
       {notice && (
@@ -360,7 +257,7 @@ const Marketplace = () => {
       {/* Listings Grid */}
       {visibleListings.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-10 text-center text-slate-400 text-sm">
-          {listings.length === 0 ? 'No active listings right now. Use “New listing” to put a batch on the marketplace.' : 'No listing matches your search or filters.'}
+          {listings.length === 0 ? 'No active listings right now.' : 'No listing matches your search or filters.'}
         </div>
       ) : (
         <div className="grid auto-rows-fr grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
@@ -523,7 +420,6 @@ const Marketplace = () => {
         )}
       </div>
 
-      {showNew && <NewListingModal onClose={() => setShowNew(false)} onDone={onListed} />}
 
       {cancelTarget && (
         <Modal

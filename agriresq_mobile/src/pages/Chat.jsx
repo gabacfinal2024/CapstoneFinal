@@ -34,7 +34,7 @@ function ChatThread({ id }) {
   const product = listing?.products
   const cropName = CROP_LABELS[product?.crop_type] || 'Produce listing'
   const quantity = Number(product?.quantity_kg) || 0
-  const perKg = product?.current_price_per_kg ?? (quantity ? Number(listing?.listed_price || 0) / quantity : listing?.listed_price)
+  const perKg = listing ? (quantity ? Number(listing.listed_price) / quantity : listing.listed_price) : product?.current_price_per_kg
   const pickupLocation = product?.pickup_location || listing?.profiles?.market_location || 'Pickup location to be confirmed'
   const stall = listing?.profiles?.stall_number ? `Stall ${listing.profiles.stall_number}` : 'stall'
   const buyerReplies = [

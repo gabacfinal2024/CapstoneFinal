@@ -3,7 +3,8 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { BackLink } from '../context/BackNavigationContext'
 import { api } from '../api/supabaseApi'
-import { computeDynamicPrice, daysLeftSinceHarvest, statusFromDays, worseStatus } from '../api/pricing'
+import { daysLeftSinceHarvest, statusFromDays, worseStatus } from '../api/pricing'
+import { BenchmarkReference, RescueDiscountFields } from '../components/ListingPricing'
 import StatusBadge from '../components/StatusBadge'
 import './Auth.css'
 import './NewBatch.css'
@@ -32,7 +33,7 @@ export default function NewBatch() {
     crop_type: 'EGGPLANT', quantity_kg: '', base_price_per_kg: '',
     harvest_datetime: new Date().toISOString().slice(0, 16),
     iot_node_id: '', notes: '', pickup_location: 'Bulua West Terminal',
-    auto_discount_enabled: true, discount_override_percent: 30,
+    rescue_discount_enabled: false, rescue_price: '',
   })
   const [harvestKnown, setHarvestKnown] = useState(false)
   const [error, setError] = useState('')
@@ -237,7 +238,6 @@ export default function NewBatch() {
         ...form,
         quantity_kg: parseFloat(form.quantity_kg),
         base_price_per_kg: parseFloat(form.base_price_per_kg) || 0,
-        discount_override_percent: form.auto_discount_enabled ? Number(form.discount_override_percent) : null,
         // products.iot_node_id references Supabase iot_nodes; cameras live in the IoT hub,
         // so the camera is linked to the batch below instead.
         iot_node_id: null,
@@ -288,7 +288,7 @@ export default function NewBatch() {
     setPublishError('')
     try {
       const product = await api.batch(savedBatch.id)
-      await api._ensureListing(product)
+      await api._ensureListing(product, form.rescue_discount_enabled, form.rescue_price)
       openSavedBatch()
     } catch (err) {
       console.error(err)
@@ -309,9 +309,7 @@ export default function NewBatch() {
   const previewStatus = usable
     ? worseStatus(usable.freshness_status, statusFromDays(Math.min(Number(usable.days_to_spoil ?? 99), daysLeftSinceHarvest(form.crop_type, harvestKnown ? form.harvest_datetime : new Date()).days)))
     : null
-  const previewPricing = usable
-    ? computeDynamicPrice(form.base_price_per_kg, form.quantity_kg, previewStatus, form.auto_discount_enabled, form.discount_override_percent)
-    : null
+  const regularTotal = (Number(form.base_price_per_kg) * Number(form.quantity_kg)).toFixed(2)
 
   const freshnessDistribution = usable ? getFreshnessDistribution(usable.freshness_percent) : null
 
@@ -346,7 +344,8 @@ export default function NewBatch() {
           </div>
           <div className="input-group">
             <label>Base Price per kg (₱)</label>
-            <input type="number" step="0.01" value={form.base_price_per_kg} onChange={(e) => set('base_price_per_kg', e.target.value)} required />
+            <input type="number" min="0" step="0.01" value={form.base_price_per_kg} onChange={(e) => set('base_price_per_kg', e.target.value)} required />
+            <BenchmarkReference crop={form.crop_type} />
           </div>
           <div className="input-group">
             <label className="checkbox-label">
@@ -362,22 +361,6 @@ export default function NewBatch() {
               <p className="field-hint">Optional. If unknown, the batch is recorded as added now and freshness aging starts from its registration time.</p>
             )}
           </div>
-          <div className="input-group">
-            <label className="checkbox-label">
-              <input type="checkbox" checked={form.auto_discount_enabled} onChange={(e) => set('auto_discount_enabled', e.target.checked)} />
-              Enable automatic discount when At-Risk
-            </label>
-            {form.auto_discount_enabled && (
-              <>
-                <label htmlFor="discount-override">At-Risk discount (%)</label>
-                <input id="discount-override" type="number" min="0" max="100" step="1"
-                  value={form.discount_override_percent}
-                  onChange={(e) => set('discount_override_percent', e.target.value)} />
-                <p className="field-hint">Default is 30%. This discount is fixed once the batch is listed.</p>
-              </>
-            )}
-          </div>
-
           <div className="input-group">
             <label>Product photo (ESP32-CAM, Phone Camera, or upload)</label>
             <div className="camera-actions">
@@ -473,10 +456,13 @@ export default function NewBatch() {
               )}
               <p>Days to spoil: <strong>{formatDays(usable.days_to_spoil)}</strong></p>
               <p>ML confidence: <strong>{confidencePct(usable.ml_confidence)}</strong></p>
-              {previewPricing && (
-                <p>Dynamic price: <strong>₱{previewPricing.current_price_per_kg}/kg</strong>
-                  {previewPricing.discount_percent > 0 && ` (${previewPricing.discount_percent}% off)`}
-                </p>
+              {previewStatus === 'AMBER' && (
+                <div className="panel-fields">
+                  <p>Regular batch price ₱{regularTotal}</p>
+                  <RescueDiscountFields atRisk currentPrice={regularTotal} enabled={form.rescue_discount_enabled}
+                    setEnabled={(value) => set('rescue_discount_enabled', value)} price={form.rescue_price}
+                    setPrice={(value) => set('rescue_price', value)} />
+                </div>
               )}
             </div>
           )}

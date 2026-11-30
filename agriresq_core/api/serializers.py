@@ -31,8 +31,6 @@ class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField()
     phone_number = serializers.CharField(max_length=20, required=False, allow_blank=True)
     password = serializers.CharField(write_only=True, min_length=8)
-    role = serializers.ChoiceField(choices=['WHOLESALER', 'RESCUE_BUYER'])
-    stall_number = serializers.CharField(max_length=50, required=False, allow_blank=True)
     buyer_type = serializers.ChoiceField(
         choices=['RETAILER', 'PROCESSOR', 'CONSUMER'], required=False
     )
@@ -45,11 +43,6 @@ class RegisterSerializer(serializers.Serializer):
     def validate_password(self, value):
         validate_password(value)
         return value
-
-    def validate(self, data):
-        if data['role'] in ('WHOLESALER', 'STALL_OPERATOR') and not data.get('stall_number'):
-            raise serializers.ValidationError({'stall_number': 'Required for stall operators.'})
-        return data
 
     def create(self, validated_data):
         name_parts = validated_data['full_name'].strip().split(' ', 1)
@@ -71,19 +64,13 @@ class RegisterSerializer(serializers.Serializer):
         )
         UserProfile.objects.create(
             user=user,
-            role=validated_data['role'],
+            role='RESCUE_BUYER',
             phone_number=validated_data.get('phone_number', ''),
         )
-        if validated_data['role'] == 'WHOLESALER':
-            WholesalerProfile.objects.create(
-                user=user,
-                stall_number=validated_data['stall_number'],
-            )
-        else:
-            RescueBuyerProfile.objects.create(
-                user=user,
-                buyer_type=validated_data.get('buyer_type', 'RETAILER'),
-            )
+        RescueBuyerProfile.objects.create(
+            user=user,
+            buyer_type=validated_data.get('buyer_type', 'RETAILER'),
+        )
         return user
 
 

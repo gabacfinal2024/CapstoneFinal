@@ -62,7 +62,7 @@ export default function Login({ onLogin }) {
             Welcome back
           </p>
           <p style={{ fontSize: "14px", color: "#64748b", margin: "0 0 2rem" }}>
-            Administrator sign in
+            Sign in to AgriResQ
           </p>
 
           <form onSubmit={handleLogin}>
@@ -148,7 +148,6 @@ export default function Login({ onLogin }) {
             </button>
 
             <p style={{ textAlign: "center", fontSize: "13px", color: "#64748b", margin: 0, lineHeight: 1.4 }}>
-              Administrator access only. Stall operators and buyers use the AgriResQ mobile app.
             </p>
 
           </form>

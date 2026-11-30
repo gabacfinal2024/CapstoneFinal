@@ -1,0 +1,49 @@
+.panel-workflow {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid #dce6e1;
+  border-radius: 0.85rem;
+  background: #fff;
+  color: #21372e;
+  font-size: 0.9rem;
+}
+.panel-workflow h2 { margin: 0 0 0.6rem; font-size: 1.05rem; font-weight: 700; }
+.panel-workflow p { margin: 0 0 0.4rem; line-height: 1.5; }
+.panel-fields { display: grid; gap: 0.75rem; }
+.panel-fields label { display: grid; gap: 0.3rem; font-weight: 600; }
+.panel-fields input:not([type="checkbox"]),
+.panel-fields select,
+.panel-fields textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #c5d4cc;
+  border-radius: 0.45rem;
+  background: #fff;
+  color: #21372e;
+  font: inherit;
+}
+.panel-fields .panel-checkbox { display: flex; align-items: center; gap: 0.5rem; }
+.panel-checkbox input { width: 1rem; height: 1rem; accent-color: #18674d; }
+.panel-action {
+  justify-self: start;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.45rem;
+  background: #18674d;
+  color: #fff;
+  font-weight: 650;
+  cursor: pointer;
+}
+.panel-action:disabled { opacity: 0.55; cursor: wait; }
+.panel-benchmark {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.45rem;
+  background: #edf5f0;
+  color: #284638;
+  font-size: 0.85rem;
+}
+.panel-benchmark a { color: #155840; text-decoration: underline; }
+.panel-error { color: #992528; }

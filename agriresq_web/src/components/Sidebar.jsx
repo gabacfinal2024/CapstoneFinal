@@ -18,6 +18,7 @@ const menuItems = [
   { path: '/analytics', label: 'Analytics', Icon: ChartNoAxesCombined },
   { path: '/basis', label: 'Days-to-Spoil Basis', Icon: Microscope },
   { path: '/roles', label: 'Applications & Roles', Icon: ShieldCheck },
+  { path: '/benchmarks', label: 'Bantay Presyo', Icon: ChartNoAxesCombined },
   { path: '/profile', label: 'My Profile', Icon: UserRound },
 ];
 
@@ -31,7 +32,7 @@ function storedUser() {
   }
 }
 
-const Sidebar = ({ onLogout }) => {
+const Sidebar = ({ onLogout, isAdmin, isOperator }) => {
   const [me, setMe] = useState(storedUser);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef(null);
@@ -67,7 +68,7 @@ const Sidebar = ({ onLogout }) => {
       <img src="/agriresq-logo.svg" alt="" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
       <div>
         <p className="text-lg font-semibold leading-none tracking-tight text-white">AgriResQ</p>
-        <p className="mt-1 text-[11px] text-emerald-100/70">Admin dashboard</p>
+        <p className="mt-1 text-[11px] text-emerald-100/70">{isAdmin ? 'Admin dashboard' : 'Marketplace & accounts'}</p>
       </div>
     </div>
   );
@@ -75,7 +76,8 @@ const Sidebar = ({ onLogout }) => {
   const linksAndAccount = (
     <>
       <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
-        {menuItems.map((item) => (
+        {menuItems.filter(({ path }) => isAdmin || ['/profile', '/marketplace'].includes(path)
+          || (isOperator && ['/batches', '/gallery'].includes(path))).map((item) => (
           <NavLink
             key={item.path}
             to={item.path}
@@ -135,7 +137,7 @@ const Sidebar = ({ onLogout }) => {
         {linksAndAccount}
       </aside>
 
-      <dialog id="admin-mobile-menu" ref={menu} aria-label="Admin navigation"
+      <dialog id="admin-mobile-menu" ref={menu} aria-label="Main navigation"
         className="fixed top-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[85vw] overflow-hidden bg-[#123b35] text-white backdrop:bg-slate-950/45 lg:hidden"
         onClose={() => setMenuOpen(false)}
         onClick={(event) => { if (event.target === event.currentTarget) menu.current.close(); }}>

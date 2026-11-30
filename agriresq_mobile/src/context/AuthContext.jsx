@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { api } from '../api/supabaseApi';
+import { unregisterAndroidPush } from '../hooks/useAndroidPush';
 
 const AuthContext = createContext();
 
@@ -33,7 +34,7 @@ export function AuthProvider({ children }) {
       if (document.visibilityState === 'hidden') return;
       try {
         const me = await api.me();
-        if (me) setUser((cur) => (cur && cur.role !== me.role ? me : cur));
+        if (me) setUser((cur) => (cur && (cur.role !== me.role || cur.is_verified !== me.is_verified) ? me : cur));
       } catch {
         /* offline: keep what we have */
       }
@@ -70,12 +71,13 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    await unregisterAndroidPush().catch(() => {});
     await api.logout();
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, supabase, isOperator: user?.role === 'STALL_OPERATOR', isBuyer: user?.role === 'RESCUE_BUYER' }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, supabase, isOperator: user?.role === 'STALL_OPERATOR' && user?.is_verified === true, isBuyer: user?.role === 'RESCUE_BUYER' }}>
       {children}
     </AuthContext.Provider>
   );

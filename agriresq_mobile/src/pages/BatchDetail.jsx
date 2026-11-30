@@ -1,3 +1,4 @@
+import ListingPricing from '../components/ListingPricing'
 import PageTitle from '../components/PageTitle'
 import { useRef, useState } from 'react'
 import { useParams, useLocation } from 'react-router-dom'
@@ -26,7 +27,7 @@ export default function BatchDetail() {
   const { user } = useAuth()
   const photoInput = useRef(null)
   const [batch, setBatch] = useState(null)
-  const [listing, setListing] = useState(null)
+  const [listing, setListing] = useState(undefined)
   const [prediction, setPrediction] = useState(null)
   const [detection, setDetection] = useState(null)
   const [error, setError] = useState('')
@@ -38,7 +39,7 @@ export default function BatchDetail() {
   // polls only while the tab is visible and stops on unmount
   usePolling(() => {
     api.batch(id).then((b) => { setBatch(b); setError('') }).catch((err) => { console.error(err); setError(err.message || 'Could not load this batch.') })
-    api.getListingByProduct(id).then(setListing).catch((err) => { console.error(err); setListing(null) })
+    api.getListingByProduct(id).then(setListing).catch((err) => { console.error(err) })
     api.predict(id).then(setPrediction).catch(console.error)
     api.batchDetectionPercent(id).then(setDetection).catch(() => setDetection(null))
   }, 30000)
@@ -56,7 +57,7 @@ export default function BatchDetail() {
   }
   const crop = batch.crop_type
   const step = listing?.created_at || batch.is_listed ? 2 : 1
-  const ownsBatch = user?.role === 'STALL_OPERATOR' && user.id === batch.operator_id
+  const ownsBatch = user?.role === 'STALL_OPERATOR' && user.is_verified === true && user.id === batch.operator_id
   const canUpdatePhoto = ownsBatch && listing?.listing_status === 'ACTIVE'
     && Date.parse(listing.expires_at) > Date.now()
 
@@ -126,12 +127,20 @@ export default function BatchDetail() {
             <div><span>Added to AgriResQ</span><strong>{batch.created_at ? new Date(batch.created_at).toLocaleString('en-PH') : '—'}</strong></div>
             <div><span>First listed</span><strong>{listing?.created_at ? formatDateTime(listing.created_at) : 'Not listed'}</strong></div>
             <div><span>Base Price</span><strong>{formatCurrency(batch.base_price_per_kg)}/kg</strong></div>
-            <div><span>Current Price</span><strong>{formatCurrency(batch.current_price_per_kg)}/kg</strong></div>
-            {batch.discount_percent > 0 && (
-              <div><span>Auto-Discount</span><strong className="discount-text">-{batch.discount_percent}%</strong></div>
+            <div><span>Listed total</span><strong>{listing ? formatCurrency(listing.listed_price) : "—"}</strong></div>
+            {Number(listing?.discount_percentage) > 0 && (
+              <div><span>Rescue discount</span><strong className="discount-text">-{listing.discount_percentage}%</strong></div>
             )}
           </div>
         </section>
+
+        {ownsBatch && batch.freshness_status !== 'RED' && Number(batch.quantity_kg) > 0
+          && listing !== undefined && listing?.listing_status !== 'SOLD' && (
+          <ListingPricing key={id} batch={batch} listing={listing} onSaved={(saved) => {
+            setListing(saved)
+            setBatch((current) => ({ ...current, is_listed: true }))
+          }} />
+        )}
 
         {canUpdatePhoto && (
           <section className="detail-section card">

@@ -23,10 +23,8 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 
 from .models import BatchClock, BatchSensorLink, Device, DeviceReading, DeviceScan
-from .scan_listing import active_listing_ids
 from .spoilage_engine import (CROP_CONFIG, calculate_chu_increment, calculate_stress_multiplier, calculate_vpd,
                                classify_status, freshness_percent, predict_spoilage)
 from .supabase_client import (has_service_key, supabase_delete_public_object, supabase_insert,
@@ -37,7 +35,6 @@ from .vision import analyze_image
 log = logging.getLogger(__name__)
 
 # same rule as agriresq_mobile/src/api/pricing.js
-DISCOUNT_RULES = {'GREEN': 0, 'AMBER': 30, 'RED': 100}
 STATUS_LABEL = {'GREEN': 'Fresh', 'AMBER': 'At-Risk', 'RED': 'Rotten'}
 ALERT_TEMP_C = Decimal(str(settings.IOT_TEMP_ALERT_THRESHOLD))
 ALERT_HUMIDITY_RH = Decimal('90')
@@ -148,19 +145,10 @@ def reconcile_rotten_links():
 
 
 def _apply(device, product, status, days, percent, source, ml_confidence=None, detail='', chu=None, vpd=None):
-    """Write status / ETA / dynamic price to the batch; notify + (un)list when the status changes."""
+    """Update freshness and remove rotten listings while preserving operator-set prices."""
     BatchClock.objects.update_or_create(product_id=product['id'], defaults={'last_tick': timezone.now()})
     old = product.get('freshness_status')
-    base = Decimal(str(product.get('base_price_per_kg') or 0))
-    qty = Decimal(str(product.get('quantity_kg') or 0))
-    override = product.get('discount_override_percent')
-    discount = DISCOUNT_RULES[status] if product.get('auto_discount_enabled', True) else 0
-    if status == 'AMBER' and product.get('auto_discount_enabled', True) and override is not None:
-        discount = min(100, max(0, int(Decimal(str(override)))))
-    current = (base * (100 - discount) / 100).quantize(Decimal('0.01'))
-
-    patch = {'freshness_status': status, 'freshness_percent': percent,
-             'predicted_shelf_life': float(days), 'current_price_per_kg': float(current), 'discount_percent': discount}
+    patch = {'freshness_status': status, 'freshness_percent': percent, 'predicted_shelf_life': float(days)}
     if ml_confidence is not None:
         patch['ml_confidence'] = round(ml_confidence, 2)
     if status == 'RED':
@@ -187,28 +175,6 @@ def _apply(device, product, status, days, percent, source, ml_confidence=None, d
             'title': f'Batch Status: {STATUS_LABEL[status]}',
             'message': (f'Your {crop} batch #{product["id"]}: {STATUS_LABEL.get(old, old)} → {STATUS_LABEL[status]}. '
                         f'About {days} days left. {detail}').strip(),
-        })
-    if status == 'AMBER':
-        now = timezone.now()
-        deadline = product.get('scan_listing_deadline')
-        if not deadline or now >= parse_datetime(deadline):
-            if not product.get('is_listed'):
-                return
-            active = supabase_select('marketplace_listings', {
-                'product_id': product['id'], 'listing_status': 'ACTIVE',
-            }, 'product_id,expires_at')
-            if product['id'] not in active_listing_ids(active, now):
-                return
-        supabase_upsert('marketplace_listings', {
-            'product_id': product['id'], 'operator_id': device.operator_id,
-            'listed_price': float(current * qty), 'original_price': float(base * qty), 'discount_percent': discount,
-            'listing_status': 'ACTIVE', 'expires_at': (now + timedelta(days=2)).isoformat(),
-        }, on_conflict='product_id')
-        supabase_update('products', {'id': product['id']}, {'is_listed': True})
-        supabase_insert('notifications', {
-            'user_id': device.operator_id, 'product_id': product['id'], 'notification_type': 'MARKETPLACE',
-            'title': 'Auto-listed in Rescue Marketplace',
-            'message': f'{crop} batch #{product["id"]} is At-Risk and was listed at {discount}% off.',
         })
 
 

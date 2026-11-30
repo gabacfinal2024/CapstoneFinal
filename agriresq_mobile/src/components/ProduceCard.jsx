@@ -21,7 +21,7 @@ export default function ProduceCard({ listing, isSaved = false, onUnsave }) {
   const crop = product?.crop_type
   const qty = Number(product?.quantity_kg) || 0
   // listed_price is the price of the whole batch; buyers compare per kilo
-  const perKg = product?.current_price_per_kg ?? (qty ? listing.listed_price / qty : listing.listed_price)
+  const perKg = qty ? listing.listed_price / qty : listing.listed_price
   const isOwner = user?.role === 'STALL_OPERATOR' && user.id === listing.operator_id
   const productId = product?.id || listing.product_id
 

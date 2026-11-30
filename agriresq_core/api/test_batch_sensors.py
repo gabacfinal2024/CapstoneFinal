@@ -13,7 +13,7 @@ from .supabase_auth import SupabaseUser
 from .test_devices import BUYER, OPERATOR, as_user
 
 
-STALL_199 = SupabaseUser('33333333-3333-3333-3333-333333333333', 'operator199@example.test', 'STALL_OPERATOR')
+STALL_199 = SupabaseUser('33333333-3333-3333-3333-333333333333', 'operator199@example.test', 'STALL_OPERATOR', is_verified=True)
 ADMIN = SupabaseUser('99999999-9999-9999-9999-999999999999', 'admin@example.test', 'ADMIN')
 
 

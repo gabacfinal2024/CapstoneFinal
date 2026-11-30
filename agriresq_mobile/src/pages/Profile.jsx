@@ -7,6 +7,7 @@ import BottomNav from '../components/BottomNav'
 import { supabase } from '../lib/supabase'
 import { api } from '../api/supabaseApi'
 import { publishAvatar } from '../utils/photo'
+import OperatorApplication from '../components/OperatorApplication'
 import './Profile.css'
 
 export default function Profile() {
@@ -17,37 +18,10 @@ export default function Profile() {
   const [name, setName] = useState(user?.full_name || '')
   const [saving, setSaving] = useState(false)
   const [stats, setStats] = useState(null)
-  const [request, setRequest] = useState(null)
-  const [applying, setApplying] = useState(false)
-  const [stall, setStall] = useState('')
-  const [note, setNote] = useState('')
-  const [sending, setSending] = useState(false)
-
   useEffect(() => {
     if (!user?.role) return
     api.profileStats(user.role).then(setStats).catch(() => setStats({}))
   }, [user?.id, user?.role])
-
-  useEffect(() => {
-    if (!user?.id || isOperator) return
-    api.myRoleRequest().then(setRequest).catch(() => setRequest(null))
-  }, [user?.id, isOperator])
-
-  const handleApply = async () => {
-    if (!stall.trim()) return alert('Please enter your stall number.')
-    setSending(true)
-    try {
-      await api.requestOperatorRole(stall.trim(), note.trim())
-      setRequest(await api.myRoleRequest())
-      setApplying(false)
-      setStall('')
-      setNote('')
-    } catch (err) {
-      alert(err.message || 'Could not send your request.')
-    } finally {
-      setSending(false)
-    }
-  }
 
   const handleFile = async (e) => {
     const input = e.target
@@ -143,7 +117,7 @@ export default function Profile() {
               <div className="field">
                 <label>Account type</label>
                 <input value={isOperator ? 'Stall Operator' : 'Rescue Buyer'} disabled readOnly />
-                <small className="field-note">Set when you registered. It cannot be changed.</small>
+                <small className="field-note">Stall operator access requires an approved application.</small>
               </div>
               <div className="edit-actions">
                 <button className="btn btn-outline" onClick={() => setEditing(false)}>Cancel</button>
@@ -155,35 +129,9 @@ export default function Profile() {
           )}
         </section>
 
-        {!isOperator && (
-          <section className="apply-card card">
-            <h3>Sell as a stall operator</h3>
-            {request?.status === 'PENDING' ? (
-              <p className="apply-status">Request sent for <strong>{request.requested_stall_number}</strong>. An administrator will review it and you will get a notification.</p>
-            ) : applying ? (
-              <form className="edit-form" onSubmit={(e) => { e.preventDefault(); handleApply() }}>
-                <div className="field">
-                  <label htmlFor="operator-stall-number">Stall number (required)</label>
-                  <input id="operator-stall-number" value={stall} onChange={(e) => setStall(e.target.value)} placeholder="e.g. 1" required />
-                </div>
-                <div className="field">
-                  <label>Note for the administrator (optional)</label>
-                  <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What do you sell?" />
-                </div>
-                <div className="edit-actions">
-                  <button type="button" className="btn btn-outline" onClick={() => setApplying(false)}>Cancel</button>
-                  <button type="submit" className="btn btn-green" disabled={sending}>{sending ? 'Sending...' : 'Send request'}</button>
-                </div>
-              </form>
-            ) : (
-              <>
-                <p className="apply-status">
-                  {request?.status === 'REJECTED' ? 'Your last request was declined. You can apply again.' : 'Your account is a rescue buyer account. Apply to list your own produce.'}
-                </p>
-                <button className="btn btn-outline" onClick={() => setApplying(true)}>Apply as stall operator</button>
-              </>
-            )}
-          </section>
+        {user?.role === 'RESCUE_BUYER' && <OperatorApplication />}
+        {user?.role === 'STALL_OPERATOR' && !isOperator && (
+          <p className="notice warning">Contact an administrator to verify your stall operator account.</p>
         )}
 
         <section className="stats-row">

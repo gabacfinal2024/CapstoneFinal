@@ -259,7 +259,7 @@ export default function Dashboard() {
             <h2 className="section-title">Dynamic Pricing</h2>
             <div className="pricing-legend card">
               <div><span className="legend-dot fresh" /> Fresh — full price</div>
-              <div><span className="legend-dot at-risk" /> At-Risk — 30% auto-discount</div>
+              <div><span className="legend-dot at-risk" /> At-Risk — rescue discount available</div>
               <div><span className="legend-dot spoiled" /> Rotten — removed from market</div>
             </div>
           </section>

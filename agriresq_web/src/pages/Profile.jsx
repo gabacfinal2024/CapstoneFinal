@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import OperatorApplication from '../components/OperatorApplication';
 import PageTitle from '../components/PageTitle';
 import { api } from "../api/supabaseApi";
 import { announceProfile, uploadAvatar } from "../api/avatarApi";
@@ -14,6 +15,7 @@ export default function Profile() {
 
   const [stored] = useState(readStoredUser);
   const [loaded, setLoaded] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [role, setRole] = useState(stored.role || "");
   const [name, setName] = useState(stored.full_name || stored.name || "");
   const [email, setEmail] = useState(stored.email || "");
@@ -46,6 +48,7 @@ export default function Profile() {
           setLocation(me.market_location || "");
           setAvatar(me.avatar_url || null);
           setRole(me.role || "");
+          setVerified(me.is_verified === true);
         }
       })
       .catch((err) => { if (alive) setProfileErr(`Could not load your profile: ${err.message}`); })
@@ -263,7 +266,7 @@ export default function Profile() {
           </div>
 
           <div style={fieldWrap}>
-            <label htmlFor="profile-role" style={labelStyle}>Account type (fixed)</label>
+            <label htmlFor="profile-role" style={labelStyle}>Account type</label>
             <input id="profile-role" type="text" value={ROLE_LABEL[role] || role || "—"} readOnly style={readOnlyStyle} />
           </div>
 
@@ -285,6 +288,9 @@ export default function Profile() {
           </button>
         </form>
       </div>
+
+      {loaded && role === 'RESCUE_BUYER' && <OperatorApplication />}
+      {loaded && role === 'STALL_OPERATOR' && !verified && <p style={warnBox}>Contact an administrator to verify your stall operator account.</p>}
 
       {/* Change Password */}
       <div style={sectionCard}>

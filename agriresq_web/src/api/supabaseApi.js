@@ -86,11 +86,6 @@ export const api = {
       await clearLocalSession()
       throw new Error('This account has been deactivated. Contact an administrator for help.')
     }
-    if (profile.role !== 'ADMIN') {
-      await clearLocalSession()
-      throw new Error('This dashboard is for administrators only. Stall operators and buyers use the AgriResQ mobile app.')
-    }
-
     return data.user
   },
 
@@ -121,7 +116,7 @@ export const api = {
   async adminUsers() {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, email, role, stall_number, created_at, is_active')
+      .select('id, full_name, email, role, stall_number, created_at, is_active, is_verified')
       .order('created_at', { ascending: false })
     if (error) throw new Error(error.message)
     return data || []
@@ -130,11 +125,34 @@ export const api = {
   async adminRoleRequests() {
     const { data, error } = await supabase
       .from('role_requests')
-      .select('id, user_id, requested_stall_number, note, status, created_at, profiles:user_id (full_name, email)')
+      .select('id, user_id, requested_stall_number, note, status, documents_submitted, created_at, profiles:user_id (full_name, email)')
       .eq('status', 'PENDING')
       .order('created_at', { ascending: true })
     if (error) throw new Error(error.message)
     return data || []
+  },
+
+  async adminApproveRequest(requestId, stall) {
+    const { error } = await supabase.rpc('admin_decide_role_request', {
+      p_request: requestId, p_approve: true, p_stall: stall || null,
+    })
+    if (error) throw new Error(error.message)
+  },
+
+  async adminDownloadRequestDocument(requestId, kind) {
+    const { data, error } = await supabase.rpc('admin_role_request_document', {
+      p_request: requestId, p_kind: kind,
+    }).maybeSingle()
+    if (error || !data) throw new Error(error?.message || 'The document is unavailable.')
+    const extension = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[data.content_type]
+    if (!extension) throw new Error('Unsupported document type.')
+    const bytes = Uint8Array.from(atob(data.base64), (character) => character.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'application-' + requestId + '-' + kind + '.' + extension
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   },
 
   async adminSetRole(target, role, stall) {

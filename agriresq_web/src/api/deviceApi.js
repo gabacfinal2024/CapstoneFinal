@@ -153,6 +153,10 @@ export const deviceApi = {
     return (await backend(`/api/scans/?${q.toString()}`)).data
   },
 
+  createBatchFromScan: async (scanId, body) => backend(
+    '/api/scans/' + encodeURIComponent(scanId) + '/create-batch/', { method: 'POST', body },
+  ),
+
   verifyListingScan: async (productId) => backend(
     `/api/batches/${encodeURIComponent(productId)}/verify-listing-scan/`, { method: 'POST' },
   ),

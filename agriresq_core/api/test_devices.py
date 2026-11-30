@@ -27,7 +27,7 @@ from . import background, device_services, device_views
 from .models import Device, DeviceScan
 from .supabase_auth import SupabaseUser
 
-OPERATOR = SupabaseUser('11111111-1111-1111-1111-111111111111', 'op@example.com', 'STALL_OPERATOR')
+OPERATOR = SupabaseUser('11111111-1111-1111-1111-111111111111', 'op@example.com', 'STALL_OPERATOR', is_verified=True)
 BUYER = SupabaseUser('22222222-2222-2222-2222-222222222222', 'buyer@example.com', 'RESCUE_BUYER')
 ADMIN = SupabaseUser('99999999-9999-9999-9999-999999999999', 'admin@example.com', 'ADMIN')
 MAC = 'AA:BB:CC:DD:EE:01'
@@ -75,6 +75,9 @@ class DeviceFlowTests(TestCase):
         self.app = APIClient()
         self.app.credentials(HTTP_AUTHORIZATION='Bearer test-session')
         self.cam = APIClient()
+        eligibility = mock.patch.object(device_views, 'pairing_operator_is_verified', return_value=True)
+        self.claim_eligible = eligibility.start()
+        self.addCleanup(eligibility.stop)
 
     def pair_and_claim(self, crop='EGGPLANT', kind='CAMERA'):
         with as_user(OPERATOR):
@@ -108,6 +111,23 @@ class DeviceFlowTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()['setup_ap_prefix'], 'AgriResQ-SENSOR-')
         self.assertEqual(response.json()['setup_ap_password'], 'agriresq')
+
+    def test_unverified_operator_cannot_create_pairing_or_batch(self):
+        unverified = SupabaseUser(OPERATOR.id, OPERATOR.email, 'STALL_OPERATOR')
+        with as_user(unverified):
+            self.assertEqual(self.app.post('/api/devices/pairing/', {}, format='json').status_code, 403)
+            self.assertEqual(self.app.post('/api/scans/1/create-batch/', {}, format='json').status_code, 403)
+
+    def test_claim_rechecks_operator_verification_after_code_is_issued(self):
+        with as_user(OPERATOR):
+            pairing = self.app.post('/api/devices/pairing/', {}, format='json')
+        self.assertEqual(pairing.status_code, 201, pairing.content)
+        self.claim_eligible.return_value = False
+        response = self.cam.post('/api/devices/claim/', {
+            'code': pairing.json()['code'], 'mac': MAC,
+        }, format='json')
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Device.objects.exists())
 
     def upload(self, data, source='MANUAL'):
         r = self.cam.generic('POST', '/api/devices/upload-scan/', data, content_type='image/jpeg',
@@ -205,7 +225,7 @@ class DeviceFlowTests(TestCase):
         self.assertEqual(self.cam.post('/api/devices/claim/', {'code': 'NOPE12', 'mac': MAC}, format='json').status_code, 400)
         self.assertEqual(self.cam.post('/api/devices/heartbeat/', {}, format='json').status_code, 401)
         self.pair_and_claim()
-        other = SupabaseUser('33333333-3333-3333-3333-333333333333', 'x@example.com', 'STALL_OPERATOR')
+        other = SupabaseUser('33333333-3333-3333-3333-333333333333', 'x@example.com', 'STALL_OPERATOR', is_verified=True)
         with as_user(other):
             self.assertEqual(self.app.get('/api/devices/').json(), [])
             self.assertEqual(self.app.get(f'/api/devices/{Device.objects.get().id}/').status_code, 404)

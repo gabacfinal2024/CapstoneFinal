@@ -1,5 +1,5 @@
 import { supabase, BACKEND_URL } from '../lib/supabase'
-import { computeDynamicPrice } from './pricing'
+import { saveListing } from './panelWorkflows'
 import { deviceApi } from './deviceApi'
 
 const PRODUCT_SELECT = `
@@ -209,27 +209,10 @@ export const api = {
 
   async createBatch(body) {
     const status = body.freshness_status || 'GREEN'
-    const pricing = computeDynamicPrice(
-      body.base_price_per_kg || body.price_per_kg,
-      body.quantity_kg,
-      status,
-      body.auto_discount_enabled !== false,
-      body.discount_override_percent,
-    )
-    const discountOverride = body.discount_override_percent == null || body.discount_override_percent === ''
-      ? null
-      : Number(body.discount_override_percent)
-    if (discountOverride != null && (!Number.isFinite(discountOverride) || discountOverride < 0 || discountOverride > 100)) {
-      throw new Error('The At-Risk discount must be between 0 and 100 percent.')
-    }
     const payload = {
       crop_type: body.crop_type,
       quantity_kg: body.quantity_kg,
-      base_price_per_kg: body.base_price_per_kg || body.price_per_kg || 0,
-      current_price_per_kg: pricing.current_price_per_kg,
-      discount_percent: pricing.discount_percent,
-      discount_override_percent: discountOverride,
-      auto_discount_enabled: body.auto_discount_enabled !== false,
+      base_price_per_kg: body.base_price_per_kg ?? body.price_per_kg ?? 0,
       freshness_status: status,
       freshness_percent: body.freshness_percent ?? 100,
       predicted_shelf_life: body.predicted_shelf_life ?? 5,
@@ -248,10 +231,10 @@ export const api = {
       source: 'VISION_ML',
     })
 
-    const shouldPublish = status !== 'RED' && body.is_listed !== false && (status === 'AMBER' || body.is_listed)
+    const shouldPublish = status !== 'RED' && body.is_listed === true
     if (shouldPublish) {
       try {
-        await api._ensureListing(data)
+        await api._ensureListing(data, body.rescue_discount_enabled, body.rescue_price)
         return { ...data, is_listed: true }
       } catch (err) {
         return { ...data, listingError: err.message || 'Could not publish the listing.' }
@@ -260,47 +243,9 @@ export const api = {
     return data
   },
 
-  async _ensureListing(product) {
-    if (product.freshness_status === 'RED' || !(Number(product.quantity_kg) > 0)) {
-      throw new Error('This batch is no longer eligible to be listed.')
-    }
-    await deviceApi.verifyListingScan(product.id)
-    const pricing = computeDynamicPrice(
-      product.base_price_per_kg,
-      product.quantity_kg,
-      product.freshness_status,
-      product.auto_discount_enabled,
-      product.discount_override_percent,
-    )
-    const expires = new Date()
-    expires.setDate(expires.getDate() + 2)
-    const { data: listing, error: listErr } = await supabase.from('marketplace_listings').upsert({
-      product_id: product.id,
-      operator_id: product.operator_id,
-      listed_price: pricing.listed_price,
-      original_price: Number(product.base_price_per_kg) * Number(product.quantity_kg),
-      discount_percent: pricing.discount_percent,
-      listing_status: 'ACTIVE',
-      expires_at: expires.toISOString(),
-    }, { onConflict: 'product_id' }).select().maybeSingle()
-    if (listErr) {
-      console.error('Listing upsert error', listErr)
-      throw new Error(listErr.message || listErr)
-    }
-    if (!listing) throw new Error('Listing was not returned after saving. Check that the product is visible to your account.')
-    console.debug('Listing upserted', listing)
-    const { data: updatedProduct, error: productUpdateError } = await supabase.from('products')
-      .update({ is_listed: true })
-      .eq('id', product.id)
-      .select('id')
-      .maybeSingle()
-    if (productUpdateError) {
-      throw new Error(`Listing created, but the batch visibility flag could not be updated: ${productUpdateError.message}`)
-    }
-    if (!updatedProduct) {
-      throw new Error('Listing created, but its batch could not be made visible to buyers.')
-    }
-    return listing
+  async _ensureListing(product, discountEnabled = false, rescuePrice = null) {
+    const currentPrice = (Number(product.base_price_per_kg) * Number(product.quantity_kg)).toFixed(2)
+    return saveListing(product.id, currentPrice, product.freshness_status === 'AMBER' && discountEnabled, rescuePrice)
   },
 
   async getListingByProduct(productId) {
@@ -343,18 +288,12 @@ export const api = {
       : product.freshness_status
     const daysLeft = Math.min(Number(predicted_shelf_life), Number(product.predicted_shelf_life))
     const freshnessLeft = Math.min(Number(freshness_percent), Number(product.freshness_percent))
-    const pricing = computeDynamicPrice(
-      product.base_price_per_kg, product.quantity_kg, status,
-      product.auto_discount_enabled, product.discount_override_percent,
-    )
     const patch = {
       image_url,
       freshness_status: status,
       freshness_percent: freshnessLeft,
       predicted_shelf_life: daysLeft,
       ml_confidence,
-      current_price_per_kg: pricing.current_price_per_kg,
-      discount_percent: pricing.discount_percent,
       is_listed: status !== 'RED',
     }
     const { data: updated, error: updateError } = await supabase.from('products')
@@ -362,16 +301,11 @@ export const api = {
     if (updateError) throw new Error(updateError.message)
     if (!updated) throw new Error('The batch could not be updated.')
 
-    const listingPatch = status === 'RED'
-      ? { listing_status: 'CANCELLED' }
-      : {
-          listed_price: pricing.listed_price,
-          original_price: Number(product.base_price_per_kg) * Number(product.quantity_kg),
-          discount_percent: pricing.discount_percent,
-        }
-    const { error: updateListingError } = await supabase.from('marketplace_listings')
-      .update(listingPatch).eq('id', listing.id).eq('listing_status', 'ACTIVE')
-    if (updateListingError) throw new Error(updateListingError.message)
+    if (status === 'RED') {
+      const { error: updateListingError } = await supabase.from('marketplace_listings')
+        .update({ listing_status: 'CANCELLED' }).eq('id', listing.id).eq('listing_status', 'ACTIVE')
+      if (updateListingError) throw new Error(updateListingError.message)
+    }
 
     const { error: predictionError } = await supabase.from('spoilage_predictions').insert({
       product_id: productId,
@@ -466,7 +400,7 @@ export const api = {
     return data
   },
 
-  // ── Notifications (in-app only) ───────────────────
+  // ── Notifications ────────────────────────────────
   async notifications() {
     const userId = await getSessionUserId()
     const { data, error } = await supabase
@@ -478,7 +412,15 @@ export const api = {
     return data
   },
 
-  // Unread notifications, newest first (drives the badge, the banner and the phone alerts)
+  async getNotification(id) {
+    const userId = await getSessionUserId()
+    const { data, error } = await supabase.from('notifications').select('*')
+      .eq('id', id).eq('user_id', userId).maybeSingle()
+    if (error) throw new Error(error.message)
+    return data
+  },
+
+  // Unread notifications, newest first (drives the badge and the banner)
   async unreadNotifications() {
     const userId = await getSessionUserId()
     const { data, error } = await supabase
@@ -629,23 +571,6 @@ export const api = {
     })
     if (error) throw new Error(error.message.includes('duplicate') ? 'You already rated this deal.' : error.message)
     return true
-  },
-
-  // ── Stall operator requests (an administrator decides) ──
-  async myRoleRequest() {
-    const userId = await getSessionUserId()
-    const { data } = await supabase
-      .from('role_requests')
-      .select('id, requested_stall_number, status, created_at')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-    return data?.[0] || null
-  },
-
-  async requestOperatorRole(stall, note) {
-    const { error } = await supabase.rpc('request_operator_role', { stall, note: note || null })
-    if (error) throw new Error(error.message)
   },
 
   // Real numbers for the profile screen (no placeholders)

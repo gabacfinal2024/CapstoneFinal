@@ -20,12 +20,6 @@ class BatchDetails(serializers.Serializer):
     crop_type = serializers.ChoiceField(choices=sorted(CROPS))
     quantity_kg = serializers.DecimalField(max_digits=8, decimal_places=2, min_value=Decimal('0.01'))
     base_price_per_kg = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
-    current_price_per_kg = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
-    discount_percent = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100)
-    discount_override_percent = serializers.DecimalField(
-        max_digits=5, decimal_places=2, min_value=0, max_value=100, allow_null=True, required=False,
-    )
-    auto_discount_enabled = serializers.BooleanField(default=True)
     freshness_status = serializers.ChoiceField(choices=('GREEN', 'AMBER', 'RED'))
     freshness_percent = serializers.IntegerField(min_value=0, max_value=100)
     predicted_shelf_life = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0)
@@ -68,6 +62,9 @@ class CreateBatchFromScanView(APIView):
                 raise ValidationError({'scan': BATCH_DEADLINE_EXPIRED})
             batch = supabase_insert('products', {
                 **values,
+                'current_price_per_kg': values['base_price_per_kg'],
+                'discount_percent': 0,
+                'auto_discount_enabled': False,
                 'operator_id': operator_id,
                 'source_scan_id': scan.id,
                 'scan_listing_deadline': deadline.isoformat(),

@@ -26,12 +26,13 @@ class SupabaseUser:
     is_staff = False
     is_superuser = False
 
-    def __init__(self, uid, email, role, full_name='', is_active=True):
+    def __init__(self, uid, email, role, full_name='', is_active=True, is_verified=False):
         self.id = self.pk = uid
         self.email = email
         self.role = role
         self.full_name = full_name
         self.is_active = is_active
+        self.is_verified = is_verified
 
     def __str__(self):
         return self.email or self.id
@@ -62,7 +63,7 @@ def resolve_token(token):
             raise AuthenticationFailed('Could not reach Supabase to verify the session.')
         cache.set(key, {'uid': user['id'], 'email': user.get('email', '')}, CACHE_S)
     try:
-        rows = _get(f"/rest/v1/profiles?id=eq.{user['id']}&select=role,full_name,is_active", token)
+        rows = _get(f"/rest/v1/profiles?id=eq.{user['id']}&select=role,full_name,is_active,is_verified", token)
     except OSError:
         rows = []
     profile = rows[0] if rows else None
@@ -71,7 +72,7 @@ def resolve_token(token):
 
         if has_service_key():
             try:
-                profiles = supabase_select('profiles', {'id': user['id']}, 'role,full_name,is_active')
+                profiles = supabase_select('profiles', {'id': user['id']}, 'role,full_name,is_active,is_verified')
             except (OSError, ValueError):
                 profiles = []
             profile = profiles[0] if profiles else None
@@ -82,9 +83,10 @@ def resolve_token(token):
     data = {
         'uid': user['id'],
         'email': user.get('email', ''),
-        'role': profile.get('role') or (user.get('user_metadata') or {}).get('role'),
+        'role': profile.get('role'),
         'full_name': profile.get('full_name') or '',
-        'is_active': profile.get('is_active', True),
+        'is_active': profile['is_active'],
+        'is_verified': profile.get('is_verified') is True,
     }
     return SupabaseUser(**data)
 
@@ -101,10 +103,11 @@ class SupabaseAuthentication(BaseAuthentication):
 
 
 class IsStallOperator(BasePermission):
-    message = 'Only stall operator accounts can manage devices.'
+    message = 'Only active, verified stall operators can perform this action.'
 
     def has_permission(self, request, view):
-        return isinstance(request.user, SupabaseUser) and request.user.role == 'STALL_OPERATOR'
+        return (isinstance(request.user, SupabaseUser) and request.user.role == 'STALL_OPERATOR'
+                and request.user.is_active is True and request.user.is_verified is True)
 
 
 class IsOperatorOrAdminReadOnly(BasePermission):
@@ -115,7 +118,8 @@ class IsOperatorOrAdminReadOnly(BasePermission):
 
     def has_permission(self, request, view):
         user = request.user
-        return isinstance(user, SupabaseUser) and user.role in ('STALL_OPERATOR', 'ADMIN')
+        return (isinstance(user, SupabaseUser) and user.is_active is True
+                and (user.role == 'ADMIN' or IsStallOperator().has_permission(request, view)))
 
 
 def find_profile(token, **eq):
@@ -125,7 +129,7 @@ def find_profile(token, **eq):
     query = '&'.join(f"{k}=eq.{quote(str(v), safe='')}" for k, v in eq.items())
     try:
         rows = _get(
-            f"/rest/v1/profiles?{query}&select=id,full_name,email,role,stall_number,is_active&limit=1", token,
+            f"/rest/v1/profiles?{query}&select=id,full_name,email,role,stall_number,is_active,is_verified&limit=1", token,
         )
     except OSError:
         return None

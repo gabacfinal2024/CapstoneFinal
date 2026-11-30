@@ -72,7 +72,7 @@ function ListingStatus({ scan }) {
   return <p className="font-semibold text-slate-600">Not Listed{detail}</p>
 }
 
-function GalleryCard({ scan, onOpen }) {
+function GalleryCard({ scan, onOpen, canCreateBatch }) {
   const img = scanImageSrc(scan)
   const detected = isDetected(scan)
   const conf = pct(scan.ml_confidence)
@@ -111,6 +111,11 @@ function GalleryCard({ scan, onOpen }) {
             {scan.days_to_spoil != null ? ` • ${scan.days_to_spoil} day${Number(scan.days_to_spoil) === 1 ? '' : 's'} to spoil` : ''}
             {scan.low_confidence ? ' • low confidence' : ''}
           </p>
+        )}
+        {canCreateBatch && scan.detected && scan.detected_crop && ['GREEN', 'AMBER', 'RED'].includes(scan.freshness_status)
+          && scan.image_url && !scan.crop_mismatch && !scan.low_confidence && !scan.used_for_batch
+          && Date.parse(scan.listing_deadline) > Date.now() && (
+          <Link to="/batches/new" state={{ scan }} className="inline-block text-sm font-semibold text-emerald-800 underline">Create batch from scan</Link>
         )}
         {scan.feedback_label && <p className="text-[11px] text-slate-400">{scan.feedback_label === 'correct' ? '✔' : '✖'} {feedbackText(scan.feedback_label)}</p>}
       </div>
@@ -238,7 +243,7 @@ function Lightbox({ items, openId, onOpenId, onClose }) {
   )
 }
 
-export default function Gallery() {
+export default function Gallery({ canCreateBatch }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [devices, setDevices] = useState([])
   const [items, setItems] = useState([])
@@ -439,7 +444,7 @@ export default function Gallery() {
         <>
           <p className="text-xs text-slate-400">{items.length} picture{items.length === 1 ? '' : 's'} shown{nextBefore ? ' • more available' : ' • end of history'}</p>
           <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {items.map((s) => <GalleryCard key={s.id} scan={s} onOpen={() => setOpenId(s.id)} />)}
+            {items.map((s) => <GalleryCard key={s.id} scan={s} canCreateBatch={canCreateBatch} onOpen={() => setOpenId(s.id)} />)}
           </ul>
           <div ref={sentinelRef} className="flex flex-col items-center gap-2 py-4">
             {moreError && <p role="alert" className="text-sm text-rose-600">Couldn't load more: {moreError}</p>}

@@ -51,7 +51,7 @@ export default function AdminRoles() {
   };
 
   const approve = (req) =>
-    run(`req-${req.id}`, () => api.adminSetRole(req.user_id, 'STALL_OPERATOR', stalls[req.id] || req.requested_stall_number));
+    run(`req-${req.id}`, () => api.adminApproveRequest(req.id, stalls[req.id] || req.requested_stall_number));
 
   const reject = (req) => {
     const reason = window.prompt('Reason for declining (optional):', '');
@@ -59,15 +59,9 @@ export default function AdminRoles() {
     run(`req-${req.id}`, () => api.adminRejectRequest(req.id, reason));
   };
 
-  const changeRole = (u, role) => {
-    let stall = null;
-    if (role === 'STALL_OPERATOR') {
-      stall = window.prompt(`Stall number for ${u.full_name || u.email}:`, u.stall_number || '');
-      if (!stall || !stall.trim()) return;
-    } else if (!window.confirm(`Make ${u.full_name || u.email} a rescue buyer? They lose stall operator access.`)) {
-      return;
-    }
-    run(`user-${u.id}`, () => api.adminSetRole(u.id, role, stall));
+  const demote = (user) => {
+    if (!window.confirm('Change this account to rescue buyer? Stall operator access will be removed.')) return;
+    run('user-' + user.id, () => api.adminSetRole(user.id, 'RESCUE_BUYER'));
   };
 
   const saveStall = (user) => {
@@ -114,7 +108,7 @@ export default function AdminRoles() {
             <h2 className="font-semibold text-slate-900">Pending applications</h2>
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">{requests.length}</span>
           </div>
-          <p className="mt-1 text-sm text-slate-500">Confirm a stall number before approving an operator.</p>
+          <p className="mt-1 text-sm text-slate-500">Review the government ID and stall document, then confirm the stall number.</p>
         </div>
 
         {requests.length === 0 ? (
@@ -127,6 +121,20 @@ export default function AdminRoles() {
                   <p className="font-medium text-slate-900">{req.profiles?.full_name || 'Unnamed'}</p>
                   <p className="text-sm text-slate-500">{req.profiles?.email}</p>
                   {req.note && <p className="mt-2 text-sm leading-5 text-slate-600">{req.note}</p>}
+                  {req.documents_submitted ? (
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-emerald-800">
+                      {[['government_id', 'Download government ID'], ['stall_document', 'Download stall document']].map(([kind, label]) => (
+                        <button key={kind} type="button" className="underline disabled:opacity-50" disabled={busy === kind + req.id}
+                          onClick={async () => {
+                            setBusy(kind + req.id);
+                            setError('');
+                            try { await api.adminDownloadRequestDocument(req.id, kind); }
+                            catch (err) { setError(err.message); }
+                            finally { setBusy(null); }
+                          }}>{label}</button>
+                      ))}
+                    </div>
+                  ) : <p className="mt-2 text-sm text-amber-800">Awaiting both documents from the applicant.</p>}
                 </div>
                 <label className="text-xs font-medium text-slate-600">
                   Stall number <span className="text-red-700">Required</span>
@@ -139,7 +147,7 @@ export default function AdminRoles() {
                 <div className="flex gap-2">
                   <button
                     onClick={() => approve(req)}
-                    disabled={busy === `req-${req.id}` || !(stalls[req.id] ?? req.requested_stall_number ?? '').trim()}
+                    disabled={busy === `req-${req.id}` || !req.documents_submitted || !(stalls[req.id] ?? req.requested_stall_number ?? '').trim()}
                     className="min-h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Approve
@@ -235,13 +243,13 @@ export default function AdminRoles() {
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-2">
-                        {user.role !== 'ADMIN' && active && (
+                        {user.role === 'STALL_OPERATOR' && active && (
                           <button
-                            onClick={() => changeRole(user, user.role === 'STALL_OPERATOR' ? 'RESCUE_BUYER' : 'STALL_OPERATOR')}
+                            onClick={() => demote(user)}
                             disabled={busyForUser}
                             className="min-h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                           >
-                            {user.role === 'STALL_OPERATOR' ? 'Change to buyer' : 'Make operator'}
+                            Change to buyer
                           </button>
                         )}
                         {user.role === 'ADMIN' ? (

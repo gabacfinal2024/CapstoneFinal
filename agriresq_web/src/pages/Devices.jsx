@@ -133,7 +133,8 @@ export default function Devices() {
     let active = true
     api.adminUsers()
       .then((users) => {
-        if (active) setOperators(users.filter((user) => user.role === 'STALL_OPERATOR'))
+        if (active) setOperators(users.filter((user) =>
+          user.role === 'STALL_OPERATOR' && user.is_active === true && user.is_verified === true))
       })
       .catch((err) => {
         if (active) setOperatorError(err.message)

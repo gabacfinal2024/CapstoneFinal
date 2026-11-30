@@ -73,8 +73,8 @@ export default function ProduceDetail() {
   const product = listing.products
   const crop = product?.crop_type
   const qty = Number(product?.quantity_kg) || 0
-  const perKg = product?.current_price_per_kg ?? (qty ? listing.listed_price / qty : listing.listed_price)
-  const wasPerKg = Number(product?.base_price_per_kg) || (qty ? listing.original_price / qty : listing.original_price)
+  const perKg = qty ? listing.listed_price / qty : listing.listed_price
+  const wasPerKg = qty ? listing.original_price / qty : listing.original_price
 
   return (
     <div className="app-shell">

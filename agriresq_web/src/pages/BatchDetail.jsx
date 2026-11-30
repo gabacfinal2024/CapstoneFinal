@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import PageTitle from '../components/PageTitle';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/supabaseApi';
-import { adminCancelListing, adminListBatch } from '../api/dealsApi';
+import ListingPricing from '../components/ListingPricing';
+import { adminCancelListing } from '../api/dealsApi';
 import { batchPhotos, photoSrc } from '../api/batchPhotosApi';
 import Modal from '../components/Modal';
 import FreshnessAnalysisCard from '../components/FreshnessAnalysisCard';
@@ -10,7 +11,6 @@ import BatchSensorPanel from '../components/BatchSensorPanel';
 import ReadingsChart from '../components/ReadingsChart';
 import { cropEmoji, daysUntil, fixedOrDash, fmtDateTime, freshnessMeta, peso, titleCase } from '../lib/format';
 
-const selectCls = 'px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white text-slate-700 outline-none focus:border-emerald-500';
 
 function Field({ label, children }) {
   return (
@@ -146,12 +146,12 @@ function Lightbox({ pictures, index, onClose, onIndex }) {
   );
 }
 
-export default function BatchDetail() {
+export default function BatchDetail({ profile }) {
   const { id } = useParams();
-  return <BatchDetailView key={id} id={id} />;
+  return <BatchDetailView key={id} id={id} profile={profile} />;
 }
 
-function BatchDetailView({ id }) {
+function BatchDetailView({ id, profile }) {
   const [state, setState] = useState({ loading: true, error: '', product: null, listing: null });
   const [history, setHistory] = useState([]);
   const [sensorLog, setSensorLog] = useState({ loading: true, error: '', rows: [] });
@@ -160,7 +160,6 @@ function BatchDetailView({ id }) {
   const [lightbox, setLightbox] = useState(null);
   const [sensorRevision, setSensorRevision] = useState(0);
 
-  const [days, setDays] = useState(3);
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -195,20 +194,6 @@ function BatchDetailView({ id }) {
   const listingActive = !!listing && listing.listing_status === 'ACTIVE' && daysUntil(listing.expires_at) > 0;
   const listingSold = listing?.listing_status === 'SOLD';
 
-  const doList = async () => {
-    setBusy(true);
-    setActionError('');
-    try {
-      await adminListBatch(Number(id), Number(days));
-      setNotice('Batch listed on the marketplace.');
-      await loadBatch();
-    } catch (err) {
-      setActionError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const doCancel = async () => {
     setBusy(true);
     setActionError('');
@@ -241,7 +226,8 @@ function BatchDetailView({ id }) {
   const pictures = buildPictures(product, scans);
   const operator = product.profiles || {};
   const harvested = product.harvest_datetime;
-  const canList = product.freshness_status !== 'RED' && !listingActive && !listingSold;
+  const canList = profile?.role === 'STALL_OPERATOR' && profile.is_verified === true
+    && profile.id === product.operator_id && product.freshness_status !== 'RED' && Number(product.quantity_kg) > 0 && !listingSold;
 
   return (
     <div className="space-y-6 animate-fadeIn pb-10">
@@ -282,8 +268,8 @@ function BatchDetailView({ id }) {
             <Field label="Quantity">{product.quantity_kg} kg</Field>
             <Field label="Harvested">{harvested ? fmtDateTime(harvested) : 'Date and time unknown'}</Field>
             <Field label="Base price">{peso(product.base_price_per_kg, 2)}/kg</Field>
-            <Field label="Current price">{peso(product.current_price_per_kg, 2)}/kg</Field>
-            <Field label="Discount">{Number(product.discount_percent) || 0}%{product.auto_discount_enabled ? ' (auto)' : ''}</Field>
+            <Field label="Listed total">{listing ? peso(listing.listed_price, 2) : "—"}</Field>
+            <Field label="Listing discount">{Number(listing?.discount_percentage) || 0}%</Field>
             <Field label="Freshness">
               <span className={meta.text}>{meta.label}{product.freshness_percent != null ? ` · ${product.freshness_percent}%` : ''}</span>
             </Field>
@@ -309,30 +295,21 @@ function BatchDetailView({ id }) {
           {listingActive ? (
             <>
               <p className="text-sm text-slate-500 mb-4">Listed for {peso(listing.listed_price, 2)}
-                {listing.original_price ? ` (was ${peso(listing.original_price, 2)})` : ''}. Ends {fmtDateTime(listing.expires_at)}.</p>
-              <button type="button" onClick={() => { setActionError(''); setConfirmCancel(true); }} disabled={busy}
+                {Number(listing.original_price) > Number(listing.listed_price) ? ` (was ${peso(listing.original_price, 2)})` : ''}. Ends {fmtDateTime(listing.expires_at)}.</p>
+              {profile?.role === 'ADMIN' && <button type="button" onClick={() => { setActionError(''); setConfirmCancel(true); }} disabled={busy}
                       className="w-full py-2.5 bg-white border border-rose-200 rounded-lg text-sm font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">
                 Cancel listing
-              </button>
+              </button>}
             </>
           ) : listingSold ? (
             <p className="text-sm text-slate-500">This batch was sold through the rescue marketplace. See the Marketplace page for the buyer and seller.</p>
-          ) : canList ? (
-            <>
-              <p className="text-sm text-slate-500 mb-4">Not on the marketplace. List it for rescue buyers on behalf of {operator.full_name || 'its operator'}.</p>
-              <div className="flex items-center gap-2 mb-3">
-                <label htmlFor="list-days" className="text-sm text-slate-600">Listed for</label>
-                <select id="list-days" value={days} onChange={(e) => setDays(e.target.value)} className={selectCls}>
-                  {[1, 2, 3, 5, 7].map((d) => <option key={d} value={d}>{d} day{d === 1 ? '' : 's'}</option>)}
-                </select>
-              </div>
-              <button type="button" onClick={doList} disabled={busy} className="w-full py-2.5 bg-[#2A6B48] text-white rounded-lg text-sm font-bold hover:bg-[#1f5035] disabled:opacity-50">
-                {busy ? 'Listing…' : 'List on marketplace'}
-              </button>
-            </>
           ) : (
-            <p className="text-sm text-slate-500">{product.freshness_status === 'RED' ? 'This batch is rotten and cannot be listed.' : 'This batch cannot be listed.'}</p>
+            <p className="text-sm text-slate-500">{product.freshness_status === 'RED' ? 'This batch is rotten and cannot be listed.' : 'This batch is currently unlisted.'}</p>
           )}
+          {canList && <ListingPricing batch={product} listing={listing} onSaved={(saved) => {
+            setState((current) => ({ ...current, listing: saved }));
+            loadBatch();
+          }} />}
           {actionError && !confirmCancel && <p role="alert" className="text-sm text-rose-600 mt-3">{actionError}</p>}
         </div>
       </div>
