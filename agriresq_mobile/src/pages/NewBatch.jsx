@@ -4,7 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { BackLink } from '../context/BackNavigationContext'
 import { api } from '../api/supabaseApi'
 import { daysLeftSinceHarvest, statusFromDays, worseStatus } from '../api/pricing'
-import { BenchmarkReference, RescueDiscountFields } from '../components/ListingPricing'
+import { BenchmarkReference } from '../components/ListingPricing'
 import StatusBadge from '../components/StatusBadge'
 import './Auth.css'
 import './NewBatch.css'
@@ -33,7 +33,6 @@ export default function NewBatch() {
     quantity_kg: '', base_price_per_kg: '',
     harvest_datetime: new Date().toISOString().slice(0, 16),
     iot_node_id: '', notes: '', pickup_location: 'Bulua West Terminal',
-    rescue_discount_enabled: false, rescue_price: '',
   })
   const [harvestKnown, setHarvestKnown] = useState(false)
   const [error, setError] = useState('')
@@ -101,7 +100,6 @@ export default function NewBatch() {
     setPhotoSource(source)
     setUsingGalleryPhoto(false)
     setAnalysis(null)
-    setForm((current) => ({ ...current, rescue_discount_enabled: false, rescue_price: '' }))
     setError('')
   }
 
@@ -124,7 +122,6 @@ export default function NewBatch() {
       setPhotoSource('MANUAL')
       setUsingGalleryPhoto(false)
       setAnalysis(null)
-      setForm((current) => ({ ...current, rescue_discount_enabled: false, rescue_price: '' }))
       if (!form.iot_node_id) set('iot_node_id', String(cam.id))
     } catch (err) {
       setError(err.message)
@@ -139,7 +136,6 @@ export default function NewBatch() {
     setImagePreview(null)
     setUsingGalleryPhoto(false)
     setAnalysis(null)
-    setForm((current) => ({ ...current, rescue_discount_enabled: false, rescue_price: '' }))
     setError('')
     fileInputRef.current?.click()
   }
@@ -281,7 +277,7 @@ export default function NewBatch() {
     setPublishError('')
     try {
       const product = await api.batch(savedBatch.id)
-      await api._ensureListing(product, form.rescue_discount_enabled, form.rescue_price)
+      await api._ensureListing(product)
       openSavedBatch()
     } catch (err) {
       console.error(err)
@@ -338,10 +334,7 @@ export default function NewBatch() {
             <input type="number" min="0" step="0.01" value={form.base_price_per_kg} onChange={(e) => set('base_price_per_kg', e.target.value)} required />
             {usable && <BenchmarkReference crop={detectedCrop} />}
           </div>
-          <RescueDiscountFields atRisk={previewStatus === 'AMBER'} currentPrice={regularTotal} daysToSpoil={previewDays}
-            inactiveHint={previewStatus ? 'Available when the batch is marked At-Risk.' : 'Analyze a product photo to check if this batch qualifies.'}
-            enabled={form.rescue_discount_enabled} setEnabled={(value) => set('rescue_discount_enabled', value)}
-            price={form.rescue_price} setPrice={(value) => set('rescue_price', value)} />
+          {previewStatus === 'AMBER' && <p className="field-hint">Review the automatic rescue discount after saving.</p>}
           <div className="input-group">
             <label className="checkbox-label">
               <input type="checkbox" checked={harvestKnown} onChange={(e) => setHarvestKnown(e.target.checked)} />

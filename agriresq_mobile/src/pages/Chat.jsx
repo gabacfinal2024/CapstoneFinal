@@ -27,11 +27,15 @@ function ChatThread({ id }) {
   const [sending, setSending] = useState(false)
   const [showExitModal, setShowExitModal] = useState(false)
   const [showRating, setShowRating] = useState(false)
+  const [rating, setRating] = useState(null)
+  const [rateAfterCompletion, setRateAfterCompletion] = useState(false)
   const [completing, setCompleting] = useState(false)
   const [exitError, setExitError] = useState('')
   const bottomRef = useRef(null)
   const listing = thread?.marketplace_listings
   const product = listing?.products
+  const completed = thread?.transaction_completed === true
+  const buyer = !!user?.id && user.id === thread?.buyer_id
   const cropName = CROP_LABELS[product?.crop_type] || 'Produce listing'
   const quantity = Number(product?.quantity_kg) || 0
   const perKg = listing ? (quantity ? Number(listing.listed_price) / quantity : listing.listed_price) : product?.current_price_per_kg
@@ -49,6 +53,13 @@ function ChatThread({ id }) {
 
   const load = () => api.chatThread(id).then(setThread).catch(console.error)
   usePolling(load, 5000)
+
+  useEffect(() => {
+    if (!completed || !buyer) return
+    let current = true
+    api.myRatingForThread(id).then((stars) => { if (current) setRating(stars) }).catch(() => {})
+    return () => { current = false }
+  }, [completed, buyer, id])
 
   const acknowledgedThrough = useRef(null)
   useEffect(() => {
@@ -108,8 +119,8 @@ function ChatThread({ id }) {
     }
     if (completed) acknowledgeThread(id).catch((err) => console.error('Could not mark archived chat as read', err))
     setShowExitModal(false)
-    // a buyer who finished the deal can rate the stall operator (once)
-    if (completed && user?.role === 'RESCUE_BUYER' && !(await api.myRatingForThread(id))) {
+    if (completed && buyer && !(await api.myRatingForThread(id))) {
+      setRateAfterCompletion(true)
       setShowRating(true)
       return
     }
@@ -124,9 +135,15 @@ function ChatThread({ id }) {
             <button type="button" className="back-btn" onClick={() => goBack()} aria-label="Back"><ArrowLeft size={20} /></button>
             <h2>{cropName} · Rescue Deal</h2>
           </div>
-          <button type="button" className="complete-btn" onClick={() => setShowExitModal(true)}>
-            {user?.role === 'STALL_OPERATOR' ? 'Complete & Mark Sold' : 'Mark Complete'}
-          </button>
+          {completed ? (
+            buyer && (rating ? <span>Rated {rating}/5</span> : (
+              <button type="button" className="complete-btn" onClick={() => setShowRating(true)}>Rate stall operator</button>
+            ))
+          ) : (
+            <button type="button" className="complete-btn" disabled={!thread} onClick={() => setShowExitModal(true)}>
+              {user?.role === 'STALL_OPERATOR' ? 'Complete & Mark Sold' : 'Mark Complete'}
+            </button>
+          )}
         </header>
         {listing && (
           <Link to={`/produce/${listing.id}`} className="chat-listing-card">
@@ -165,7 +182,14 @@ function ChatThread({ id }) {
           <button type="submit" disabled={sending || !text.trim()}><Send size={16} /> Send</button>
         </form>
       </div>
-      <RatingModal open={showRating} threadId={id} operatorName={thread?.operator?.full_name} onDone={() => navigate('/messages')} />
+      {showRating && (
+        <RatingModal open threadId={id} operatorName={listing?.profiles?.full_name || thread?.operator?.full_name}
+          onDone={(stars) => {
+            if (stars) setRating(stars)
+            setShowRating(false)
+            if (rateAfterCompletion) navigate('/messages')
+          }} />
+      )}
       <TransactionExitModal
         open={showExitModal}
         onConfirm={handleExitConfirm}

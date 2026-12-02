@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   Camera, ChartNoAxesCombined, Cpu, Images, LayoutDashboard, LogOut,
-  Menu, Microscope, Package, Radio, ShieldCheck, ShoppingBasket, UserRound, X,
+  Menu, Microscope, Package, Radio, Receipt, ShieldCheck, ShoppingBasket, UserRound, X,
 } from 'lucide-react';
 import { api } from '../api/supabaseApi';
 import { PROFILE_EVENT } from '../api/avatarApi';
@@ -15,6 +15,7 @@ const menuItems = [
   { path: '/ai-vision', label: 'Live Camera', Icon: Camera },
   { path: '/gallery', label: 'Scan Gallery', Icon: Images },
   { path: '/marketplace', label: 'Marketplace', Icon: ShoppingBasket },
+  { path: '/transactions', label: 'Transactions', Icon: Receipt },
   { path: '/analytics', label: 'Analytics', Icon: ChartNoAxesCombined },
   { path: '/basis', label: 'Days-to-Spoil Basis', Icon: Microscope },
   { path: '/roles', label: 'Applications & Roles', Icon: ShieldCheck },
@@ -32,7 +33,7 @@ function storedUser() {
   }
 }
 
-const Sidebar = ({ onLogout, isAdmin, isOperator }) => {
+const Sidebar = ({ onLogout, isAdmin, isOperator, isBuyer }) => {
   const [me, setMe] = useState(storedUser);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef(null);
@@ -76,7 +77,7 @@ const Sidebar = ({ onLogout, isAdmin, isOperator }) => {
   const linksAndAccount = (
     <>
       <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
-        {menuItems.filter(({ path }) => isAdmin || ['/profile', '/marketplace'].includes(path)
+        {menuItems.filter(({ path }) => path === '/transactions' ? isBuyer : isAdmin || ['/profile', '/marketplace'].includes(path)
           || (isOperator && ['/batches', '/gallery'].includes(path))).map((item) => (
           <NavLink
             key={item.path}

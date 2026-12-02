@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import PageTitle from '../components/PageTitle';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/supabaseApi';
+import { OperatorDiscountAlerts } from './CompletedTransactions';
 import { downloadCsv } from '../api/analyticsApi';
 import { cropEmoji, fmtDate, fmtDateTime, fmtTime, cameraConfidencePct, freshnessMeta, pairedSensor, titleCase } from '../lib/format';
 
@@ -39,7 +40,7 @@ const mapBatch = (row) => ({
   sensor: pairedSensor(row),
 });
 
-const Batches = () => {
+const Batches = ({ operatorId }) => {
   const navigate = useNavigate();
   const [batches, setBatches] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -120,7 +121,7 @@ const Batches = () => {
 
       {error && <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-100 text-rose-700 text-sm">Could not load batches: {error}</div>}
 
-      {/* Top Stats */}
+      {operatorId && <OperatorDiscountAlerts userId={operatorId} />}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Total Batches</p>

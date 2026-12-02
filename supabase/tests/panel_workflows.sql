@@ -1,4 +1,4 @@
--- Run as postgres against a test database with migrations 001–021 applied.
+-- Run as postgres against a test database with migrations 001–022 applied.
 begin;
 
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -115,6 +115,9 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007902
 do $$
 begin
   if not public.is_verified_operator(auth.uid()) then raise exception 'Approved buyer is still unverified.'; end if;
+  if public.rescue_discount_proposal(current_setting('test.batch_id')::bigint) is not null then
+    raise exception 'Fresh batch has a discount proposal.';
+  end if;
   if (select high_price_per_kg from public.active_price_benchmark('EGGPLANT')) is distinct from 40 then
     raise exception 'The current Cagayan de Oro price benchmark was not loaded.';
   end if;
@@ -126,6 +129,7 @@ begin
   end;
 end $$;
 select id as listing_id from public.save_operator_listing(:batch_id, 500, false) \gset
+select public.register_android_push('00000000-0000-0000-0000-000000007912', 'test-operator-device-token');
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007903', true);
 insert into public.saved_listings (listing_id, user_id) values (:listing_id, auth.uid());
@@ -134,11 +138,36 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007904
 select public.register_android_push('00000000-0000-0000-0000-000000007914', 'test-unsaved-buyer-device-token');
 
 reset role;
+update public.products set freshness_status = 'AMBER', predicted_shelf_life = 1.5 where id = :batch_id;
 update public.products set freshness_status = 'AMBER' where id = :batch_id;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007902', true);
-select id from public.save_operator_listing(:batch_id, 500, true, 375);
-select id from public.save_operator_listing(:batch_id, 500, true, 375);
+do $$
+declare
+  batch bigint := current_setting('test.batch_id')::bigint;
+  proposal jsonb := public.rescue_discount_proposal(batch);
+begin
+  if (proposal->>'discounted_price')::numeric is distinct from 400
+     or (proposal->>'percentage')::numeric is distinct from 20 then
+    raise exception 'Unexpected proposal.';
+  end if;
+  if not exists (select 1 from public.marketplace_listings
+                 where product_id = batch and listed_price = 500 and not discount_enabled) then
+    raise exception 'The proposal had already changed the price.';
+  end if;
+  if (select count(*) from public.notifications where product_id = batch and user_id = auth.uid()
+      and notification_type = 'AT_RISK_BATCH' and message like '%confirm%') <> 1 then
+    raise exception 'Expected exactly one operator confirmation alert.';
+  end if;
+  begin
+    perform public.confirm_rescue_discount(batch, 500, 350, true);
+    raise exception 'A stale proposal was confirmed.';
+  exception when raise_exception then
+    if sqlerrm not like 'This discount proposal changed%' then raise; end if;
+  end;
+end $$;
+select id from public.confirm_rescue_discount(:batch_id, 500, 400, true);
+select id from public.save_operator_listing(:batch_id, 500, true, 400);
 select id from public.save_operator_listing(:batch_id, 500, true, 350);
 
 reset role;
@@ -158,10 +187,57 @@ begin
       and user_id = '00000000-0000-0000-0000-000000007904') then
     raise exception 'An unsaved buyer received a price-drop notification.';
   end if;
-  if (select count(*) from public.claim_android_push()
+  create temporary table push_claims on commit drop as select * from public.claim_android_push();
+  if (select count(*) from push_claims
+      where user_id = '00000000-0000-0000-0000-000000007902' and notification_type = 'AT_RISK_BATCH') <> 1 then
+    raise exception 'Expected one Android push for the operator.';
+  end if;
+  if (select count(*) from push_claims
       where user_id = '00000000-0000-0000-0000-000000007903' and notification_type = 'PRICE_DROP') <> 2 then
     raise exception 'Saved buyer Android push deliveries could not be claimed.';
   end if;
+end $$;
+
+insert into public.chat_threads (listing_id, operator_id, buyer_id, transaction_completed, is_archived)
+values (:listing_id, '00000000-0000-0000-0000-000000007902', '00000000-0000-0000-0000-000000007903', true, true),
+       (:listing_id, '00000000-0000-0000-0000-000000007902', '00000000-0000-0000-0000-000000007904', false, false);
+select set_config('test.thread_id', (select id::text from public.chat_threads
+  where listing_id = :listing_id and transaction_completed), true);
+select set_config('test.open_thread_id', (select id::text from public.chat_threads
+  where listing_id = :listing_id and not transaction_completed), true);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007904', true);
+do $$
+begin
+  begin
+    perform public.rate_completed_deal(current_setting('test.thread_id')::bigint, 5);
+    raise exception 'Another buyer rated the deal.';
+  exception when raise_exception then
+    if sqlerrm <> 'Only the buyer can rate a completed transaction.' then raise; end if;
+  end;
+  begin
+    perform public.rate_completed_deal(current_setting('test.open_thread_id')::bigint, 5);
+    raise exception 'The buyer rated an open deal.';
+  exception when raise_exception then
+    if sqlerrm <> 'Only the buyer can rate a completed transaction.' then raise; end if;
+  end;
+end $$;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007903', true);
+select public.rate_completed_deal(current_setting('test.thread_id')::bigint, 5, '  Smooth pickup  ');
+do $$
+begin
+  if not exists (select 1 from public.ratings where thread_id = current_setting('test.thread_id')::bigint
+                 and stars = 5 and buyer_id = auth.uid() and comment = 'Smooth pickup') then
+    raise exception 'The rating was not saved.';
+  end if;
+  begin
+    perform public.rate_completed_deal(current_setting('test.thread_id')::bigint, 4);
+    raise exception 'The buyer rated twice.';
+  exception when raise_exception then
+    if sqlerrm <> 'You already rated this transaction.' then raise; end if;
+  end;
 end $$;
 
 rollback;

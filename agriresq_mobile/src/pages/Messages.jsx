@@ -62,7 +62,9 @@ export default function Messages() {
                   {product && (
                     <StatusBadge status={product.freshness_status} showPercent percent={product.freshness_percent} size="sm" />
                   )}
-                  {t.transaction_completed && <span className="completed-tag">✓ Completed</span>}
+                  {t.transaction_completed && <span className="completed-tag">
+                    {user?.id === t.buyer_id ? 'Completed · View or rate' : '✓ Completed'}
+                  </span>}
                 </div>
               </Link>
             )

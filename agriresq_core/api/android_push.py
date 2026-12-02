@@ -8,7 +8,7 @@ from .supabase_client import has_service_key, supabase_rpc
 log = logging.getLogger(__name__)
 MESSAGING_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 PUSH_TEXT = {
-    'AT_RISK_BATCH': ('Batch is at risk', 'Open AgriResQ to check your batch.'),
+    'AT_RISK_BATCH': ('Batch is at risk', 'Open AgriResQ to review your batch and its rescue discount.'),
     'PRICE_DROP': ('Saved listing price update', 'Open AgriResQ to see the latest price.'),
     'AT_RISK_LISTING': ('At-risk listing available', 'Open AgriResQ to view the rescue listing.'),
 }

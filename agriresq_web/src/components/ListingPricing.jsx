@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { activeBenchmark, BANTAY_PRESYO_URL, DA_NATIONAL_PRICE_URL, pesoPrice, saveListing } from '../api/panelWorkflows'
+import { activeBenchmark, BANTAY_PRESYO_URL, DA_NATIONAL_PRICE_URL, confirmRescueDiscount, pesoPrice, rescueDiscountProposal, saveListing } from '../api/panelWorkflows'
 import './PanelWorkflows.css'
 
 export function BenchmarkReference({ crop }) {
@@ -37,104 +37,86 @@ export function BenchmarkReference({ crop }) {
   )
 }
 
-const discountOptions = [10, 20, 30]
-
-export function RescueDiscountFields({ atRisk, currentPrice, daysToSpoil, enabled, setEnabled, price, setPrice,
-  inactiveHint = 'Available when the batch is marked At-Risk.',
-}) {
-  const regular = Number(currentPrice)
-  const rescue = Number(price)
-  const cents = Math.round(regular * 100)
-  const canDiscount = atRisk && cents > 0
-  const valid = price !== '' && rescue >= 0 && rescue < regular
-  const days = daysToSpoil == null ? Infinity : Number(daysToSpoil)
-  const suggested = days <= 1 ? 30 : days <= 2 ? 20 : 10
-  const priceFor = (percent) => (Math.min(cents - 1, Math.round(cents * (100 - percent) / 100)) / 100).toFixed(2)
-
-  function toggle(event) {
-    const checked = event.target.checked
-    setEnabled(checked)
-    if (checked && price === '' && cents >= 10) setPrice(priceFor(suggested))
-  }
-
-  return (
-    <div className="panel-fields panel-rescue-discount">
-      <label className="panel-checkbox">
-        <input type="checkbox" checked={canDiscount && enabled} disabled={!canDiscount} onChange={toggle} />
-        Apply rescue discount
-      </label>
-      {!canDiscount && <small>{atRisk ? 'Enter a regular price above zero to set a discount.' : inactiveHint}</small>}
-      {canDiscount && enabled && (
-        <>
-          <small>Regular batch price {pesoPrice(regular)}</small>
-          {cents >= 10 && (
-            <div className="panel-discount-options" role="group" aria-label="Quick discounts">
-              {discountOptions.map((percent) => (
-                <button type="button" key={percent} aria-pressed={valid && rescue === Number(priceFor(percent))}
-                  onClick={() => setPrice(priceFor(percent))}>
-                  {percent}% off{percent === suggested && <small>Suggested</small>}
-                </button>
-              ))}
-            </div>
-          )}
-          <label>Discounted price for this batch (₱)
-            <input type="number" step="0.01" min="0" max={(cents - 1) / 100}
-              value={price} onChange={(event) => setPrice(event.target.value)} required />
-          </label>
-          <small aria-live="polite">
-            {valid ? `${(100 * (regular - rescue) / regular).toFixed(2)}% off · Save ${pesoPrice(regular - rescue)}`
-              : 'Enter a price below the regular batch price.'}
-          </small>
-        </>
-      )}
-    </div>
-  )
-}
-
 export default function ListingPricing({ batch, listing, onSaved }) {
   const [currentPrice, setCurrentPrice] = useState(() => listing?.current_price
     ?? (Number(batch.base_price_per_kg) * Number(batch.quantity_kg)).toFixed(2))
-  const [enabled, setEnabled] = useState(Boolean(listing?.discount_enabled))
-  const [price, setPrice] = useState(listing?.discount_enabled ? listing.listed_price : '')
+  const [proposal, setProposal] = useState(undefined)
+  const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const atRisk = batch.freshness_status === 'AMBER'
   const active = listing?.listing_status === 'ACTIVE' && Date.parse(listing.expires_at) > Date.now()
+  const discounted = active && listing.discount_enabled
 
-  async function submit(event) {
-    event.preventDefault()
+  useEffect(() => {
+    if (!atRisk || discounted) return
+    let current = true
+    rescueDiscountProposal(batch.id)
+      .then((next) => { if (current) setProposal(next) })
+      .catch((err) => { if (current) { setProposal(null); setError(err.message) } })
+    return () => { current = false }
+  }, [atRisk, discounted, batch.id, batch.predicted_shelf_life, listing?.current_price, listing?.expires_at, revision])
+
+  async function update(action) {
     setError('')
     setMessage('')
     setBusy(true)
     try {
-      const saved = await saveListing(batch.id, currentPrice, atRisk && Number(currentPrice) > 0 && enabled, price)
+      const saved = action === 'confirm'
+        ? await confirmRescueDiscount(batch.id, proposal)
+        : await saveListing(batch.id, action === 'restore' ? listing.current_price : currentPrice, false)
+      setCurrentPrice(saved.current_price)
+      setProposal(undefined)
       onSaved(saved)
-      setMessage(active ? 'Listing price updated.' : 'Listing published.')
+      setMessage(action === 'confirm' ? 'Rescue discount applied.' : action === 'restore'
+        ? 'Regular price restored.' : active ? 'Regular price saved.' : 'Listing published.')
     } catch (err) {
       setError(err.message)
+      setProposal(undefined)
     } finally {
       setBusy(false)
+      setRevision((count) => count + 1)
     }
   }
 
   return (
-    <section className="panel-workflow">
+    <section className="panel-workflow" id="rescue-discount">
       <h2>{active ? 'Listing pricing' : 'Publish to marketplace'}</h2>
-      <form className="panel-fields" onSubmit={submit}>
-        <label>Regular price for {batch.quantity_kg} kg (₱)
-          <input type="number" step="0.01" min="0" value={currentPrice}
-            onChange={(event) => setCurrentPrice(event.target.value)} required />
-        </label>
-        <BenchmarkReference crop={batch.crop_type} />
-        <RescueDiscountFields atRisk={atRisk} currentPrice={currentPrice} daysToSpoil={batch.predicted_shelf_life} enabled={enabled}
-          setEnabled={setEnabled} price={price} setPrice={setPrice} />
-        {error && <p className="panel-error" role="alert">{error}</p>}
-        {message && <p role="status">{message}</p>}
-        <button type="submit" className="panel-action" disabled={busy}>
-          {busy ? 'Saving…' : active ? 'Save listing price' : 'Publish listing'}
-        </button>
-      </form>
+      {atRisk && (discounted ? (
+        <div className="panel-fields panel-rescue-discount">
+          <strong>Rescue discount applied</strong>
+          <span>{pesoPrice(listing.listed_price)} · {Number(listing.discount_percentage)}% off</span>
+          <button type="button" className="panel-action" disabled={busy} onClick={() => update('restore')}>Restore regular price</button>
+        </div>
+      ) : (
+        <div className="panel-fields panel-rescue-discount">
+          <strong>Automatic rescue discount</strong>
+          {proposal === undefined ? <small>Checking discount availability…</small> : proposal ? (
+            <>
+              <span>{pesoPrice(proposal.regular_price)} → <strong>{pesoPrice(proposal.discounted_price)}</strong> · {Number(proposal.percentage)}% off</span>
+              <small>Based on estimated shelf life. The price changes when you confirm.</small>
+              <button type="button" className="panel-action" disabled={busy} onClick={() => update('confirm')}>
+                {proposal.active_listing ? 'Confirm rescue discount' : 'Confirm discount and publish'}
+              </button>
+            </>
+          ) : <small>No discount is available for this batch.</small>}
+        </div>
+      ))}
+      {error && <p className="panel-error" role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+      {!discounted && (
+        <form className="panel-fields" onSubmit={(event) => { event.preventDefault(); update('regular') }}>
+          <label>Regular price for {batch.quantity_kg} kg (₱)
+            <input type="number" step="0.01" min="0" value={currentPrice}
+              onChange={(event) => setCurrentPrice(event.target.value)} required />
+          </label>
+          <BenchmarkReference crop={batch.crop_type} />
+          <button type="submit" className="panel-action" disabled={busy}>
+            {active ? 'Save regular price' : 'Publish at regular price'}
+          </button>
+        </form>
+      )}
     </section>
   )
 }

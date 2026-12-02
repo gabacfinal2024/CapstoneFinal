@@ -1,5 +1,5 @@
 import { supabase, BACKEND_URL } from '../lib/supabase'
-import { saveListing } from './panelWorkflows'
+import { rateCompletedDeal, saveListing } from './panelWorkflows'
 import { deviceApi } from './deviceApi'
 
 const PRODUCT_SELECT = `
@@ -233,7 +233,7 @@ export const api = {
     const shouldPublish = status !== 'RED' && body.is_listed === true
     if (shouldPublish) {
       try {
-        await api._ensureListing(data, body.rescue_discount_enabled, body.rescue_price)
+        await api._ensureListing(data)
         return { ...data, is_listed: true }
       } catch (err) {
         return { ...data, listingError: err.message || 'Could not publish the listing.' }
@@ -242,9 +242,9 @@ export const api = {
     return data
   },
 
-  async _ensureListing(product, discountEnabled = false, rescuePrice = null) {
+  async _ensureListing(product) {
     const currentPrice = (Number(product.base_price_per_kg) * Number(product.quantity_kg)).toFixed(2)
-    return saveListing(product.id, currentPrice, product.freshness_status === 'AMBER' && Number(currentPrice) > 0 && discountEnabled, rescuePrice)
+    return saveListing(product.id, currentPrice, false)
   },
 
   async getListingByProduct(productId) {
@@ -560,15 +560,7 @@ export const api = {
   },
 
   async rateOperator(threadId, stars, comment = '') {
-    const userId = await getSessionUserId()
-    const { data: thread, error: tErr } = await supabase.from('chat_threads').select('operator_id, buyer_id').eq('id', threadId).single()
-    if (tErr) throw new Error(tErr.message)
-    if (thread.buyer_id !== userId) throw new Error('Only the buyer can rate this deal.')
-    const { error } = await supabase.from('ratings').insert({
-      thread_id: threadId, operator_id: thread.operator_id, buyer_id: userId, stars, comment: comment.trim() || null,
-    })
-    if (error) throw new Error(error.message.includes('duplicate') ? 'You already rated this deal.' : error.message)
-    return true
+    return rateCompletedDeal(threadId, stars, comment)
   },
 
   // Real numbers for the profile screen (no placeholders)
@@ -616,6 +608,7 @@ export const api = {
       .from('chat_threads')
       .select(`
         *,
+        operator:operator_id (full_name),
         marketplace_listings:listing_id (
           id, listed_price,
           profiles:operator_id (full_name, stall_number, market_location),

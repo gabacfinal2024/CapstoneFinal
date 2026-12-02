@@ -15,6 +15,7 @@ import Devices from './pages/Devices';
 import DeviceDetail from './pages/DeviceDetail';
 import Benchmarks from './pages/Benchmarks';
 import BuyerMarketplace from './pages/BuyerMarketplace';
+import CompletedTransactions from './pages/CompletedTransactions';
 import WebNewBatch from './pages/WebNewBatch';
 import AdminRoles from './pages/AdminRoles';
 import BatchDetail from './pages/BatchDetail';
@@ -33,6 +34,7 @@ function App() {
   const [profile, setProfile] = useState(null);
   const isAdmin = profile?.role === 'ADMIN';
   const isOperator = profile?.role === 'STALL_OPERATOR' && profile.is_verified === true;
+  const isBuyer = profile?.role === 'RESCUE_BUYER';
 
   useEffect(() => {
     let alive = true;
@@ -102,12 +104,12 @@ function App() {
   return (
     <Router>
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#f7f8f6] lg:flex-row">
-        <Sidebar onLogout={handleLogout} isAdmin={isAdmin} isOperator={isOperator} />
+        <Sidebar onLogout={handleLogout} isAdmin={isAdmin} isOperator={isOperator} isBuyer={isBuyer} />
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:ml-64 lg:p-8">
           <Routes>
             <Route path="/" element={isAdmin ? <Dashboard /> : <Navigate replace to={isOperator ? '/batches' : '/profile'} />} />
             {(isAdmin || isOperator) && <>
-              <Route path="/batches" element={<Batches />} />
+              <Route path="/batches" element={<Batches operatorId={isOperator ? profile.id : null} />} />
               <Route path="/batches/:id" element={<BatchDetail profile={profile} />} />
               <Route path="/gallery" element={<Gallery canCreateBatch={isOperator} />} />
               <Route path="/devices/:id" element={<DeviceDetail />} />
@@ -123,6 +125,7 @@ function App() {
               <Route path="/benchmarks" element={<Benchmarks />} />
             </>}
             <Route path="/marketplace" element={isAdmin ? <Marketplace /> : <BuyerMarketplace userId={profile.id} />} />
+            {isBuyer && <Route path="/transactions" element={<CompletedTransactions userId={profile.id} />} />}
             <Route path="/profile" element={<Profile />} />
             <Route path="*" element={<Navigate replace to="/" />} />
           </Routes>
