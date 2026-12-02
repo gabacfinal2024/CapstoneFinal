@@ -14,7 +14,7 @@ const documentFields = [
   {
     name: 'stall_document',
     title: 'Proof of stall occupancy',
-    description: 'Upload your Bulua WBIT stall lease or occupancy permit, or Barangay or Market Business Clearance.',
+    description: 'For your Bulua WBIT stall, submit a stall lease, an occupancy permit, a barangay business clearance, or a market business clearance.',
     Icon: FileText,
   },
 ]
