@@ -9,6 +9,7 @@ import Modal from '../components/Modal';
 import FreshnessAnalysisCard from '../components/FreshnessAnalysisCard';
 import BatchSensorPanel from '../components/BatchSensorPanel';
 import ReadingsChart from '../components/ReadingsChart';
+import { usePolling } from '../hooks/usePolling';
 import { cropEmoji, daysUntil, fixedOrDash, fmtDateTime, freshnessMeta, peso, titleCase } from '../lib/format';
 
 
@@ -34,7 +35,7 @@ function SensorHistoryCard({ log }) {
         {log.loading && <p className="text-sm text-slate-400 animate-pulse py-6 text-center">Loading sensor history…</p>}
         {log.error && <p role="alert" className="text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-xl p-3">Sensor history is unavailable: {log.error}</p>}
         {!log.loading && !log.error && rows.length === 0 && (
-          <p className="text-sm text-slate-400 py-4 text-center">No sensor history logged for this batch yet. A row is saved about every 5 minutes while a DHT22 reports.</p>
+          <p className="text-sm text-slate-400 py-4 text-center">No sensor readings yet.</p>
         )}
         {rows.length > 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -167,18 +168,16 @@ function BatchDetailView({ id, profile }) {
 
   const loadBatch = useCallback(async () => {
     try {
-      const { product, listing } = await api.batch(id);
-      setState({ loading: false, error: product ? '' : 'Batch not found.', product, listing });
+      const { product, listing, listingError } = await api.batch(id);
+      setState({ loading: false, error: product ? '' : 'Batch not found.', product, listing, listingError });
     } catch (err) {
-      setState({ loading: false, error: err.message, product: null, listing: null });
+      setState((current) => current.product ? current : { loading: false, error: err.message, product: null, listing: null });
     }
   }, [id]);
 
-  useEffect(() => {
-    // loadBatch() only sets state after its awaited request resolves.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadBatch();
+  usePolling(loadBatch, 30000, id);
 
+  useEffect(() => {
     let alive = true;
     api.batchHistory(id).then((rows) => { if (alive) setHistory(rows); }).catch(() => {});
     api.sensorHistory(id, 50)
@@ -188,7 +187,7 @@ function BatchDetailView({ id, profile }) {
       .then((list) => { if (alive) { setScans(list); setPhotosState({ loading: false, error: '' }); } })
       .catch((err) => { if (alive) setPhotosState({ loading: false, error: err.message }); });
     return () => { alive = false; };
-  }, [id, loadBatch]);
+  }, [id]);
 
   const { product, listing } = state;
   const listingActive = !!listing && listing.listing_status === 'ACTIVE' && daysUntil(listing.expires_at) > 0;
@@ -226,8 +225,7 @@ function BatchDetailView({ id, profile }) {
   const pictures = buildPictures(product, scans);
   const operator = product.profiles || {};
   const harvested = product.harvest_datetime;
-  const canList = profile?.role === 'STALL_OPERATOR' && profile.is_verified === true
-    && profile.id === product.operator_id && product.freshness_status !== 'RED' && Number(product.quantity_kg) > 0 && !listingSold;
+  const ownsBatch = profile?.role === 'STALL_OPERATOR' && profile.is_verified === true && profile.id === product.operator_id;
 
   return (
     <div className="space-y-6 animate-fadeIn pb-10">
@@ -259,6 +257,12 @@ function BatchDetailView({ id, profile }) {
         </div>
       )}
 
+      {ownsBatch && <ListingPricing batch={product} listing={listing} listingError={state.listingError}
+        onRetryListing={loadBatch} onSaved={(saved) => {
+          setState((current) => ({ ...current, listing: saved, listingError: '' }));
+          loadBatch();
+        }} />}
+
       {/* Batch info */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
@@ -283,10 +287,10 @@ function BatchDetailView({ id, profile }) {
             <Field label="Added to AgriResQ">{fmtDateTime(product.created_at)}</Field>
             <Field label="Sensor node">{product.iot_node_id ? `Node ${product.iot_node_id}` : 'None'}</Field>
           </dl>
-          <div className="mt-6 pt-5 border-t border-slate-100">
+          {product.notes?.trim() && <div className="mt-6 pt-5 border-t border-slate-100">
             <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Notes</p>
-            <p className="text-sm text-slate-700 whitespace-pre-line">{product.notes || 'No notes.'}</p>
-          </div>
+            <p className="text-sm text-slate-700 whitespace-pre-line">{product.notes}</p>
+          </div>}
         </div>
 
         {/* Marketplace actions */}
@@ -302,14 +306,10 @@ function BatchDetailView({ id, profile }) {
               </button>}
             </>
           ) : listingSold ? (
-            <p className="text-sm text-slate-500">This batch was sold through the rescue marketplace. See the Marketplace page for the buyer and seller.</p>
+            <p className="text-sm text-slate-500">This batch has been sold.</p>
           ) : (
             <p className="text-sm text-slate-500">{product.freshness_status === 'RED' ? 'This batch is rotten and cannot be listed.' : 'This batch is currently unlisted.'}</p>
           )}
-          {canList && <ListingPricing batch={product} listing={listing} onSaved={(saved) => {
-            setState((current) => ({ ...current, listing: saved }));
-            loadBatch();
-          }} />}
           {actionError && !confirmCancel && <p role="alert" className="text-sm text-rose-600 mt-3">{actionError}</p>}
         </div>
       </div>

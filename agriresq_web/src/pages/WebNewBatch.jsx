@@ -38,7 +38,7 @@ export default function WebNewBatch() {
         predicted_shelf_life: Math.max(0, Number(scan.days_to_spoil)).toFixed(2),
         image_url: imageUrl, notes: form.get('notes'),
       })
-      navigate('/batches/' + batch.id, { replace: true })
+      navigate('/batches/' + batch.id + (scan.freshness_status === 'AMBER' ? '#rescue-discount' : ''), { replace: true })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -57,6 +57,12 @@ export default function WebNewBatch() {
           <label>Quantity (kg)<input type="number" name="quantity" min="0.01" step="0.01" required /></label>
           <label>Regular price (₱/kg)<input type="number" name="price" min="0" step="0.01" required /></label>
           <BenchmarkReference crop={scan.detected_crop} />
+          <div className="panel-fields panel-rescue-discount">
+            <strong>Rescue discount</strong>
+            <span>{scan.freshness_status === 'AMBER' ? 'Save this batch to review its discount.'
+              : scan.freshness_status === 'RED' ? 'Rotten batches cannot be discounted.'
+              : 'Available when the batch becomes At-Risk.'}</span>
+          </div>
           <label>Batch notes (optional)<textarea rows={2} name="notes" maxLength={5000} /></label>
           {error && <p className="panel-error" role="alert">{error}</p>}
           <button type="submit" className="panel-action" disabled={busy}>{busy ? 'Saving…' : 'Save batch'}</button>

@@ -255,12 +255,12 @@ export default function NewBatch() {
         }
       }
       if (batch.listingError) {
-        setSavedBatch({ id: batch.id, warning: scanLinkWarning })
+        setSavedBatch({ id: batch.id, warning: scanLinkWarning, atRisk: status === 'AMBER' })
         setPublishError(batch.listingError)
         return
       }
 
-      navigate(`/batch/${batch.id}`, { replace: true, state: { warning: scanLinkWarning } })
+      navigate(`/batch/${batch.id}${status === 'AMBER' ? '#rescue-discount' : ''}`, { replace: true, state: { warning: scanLinkWarning } })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -269,7 +269,7 @@ export default function NewBatch() {
     }
   }
 
-  const openSavedBatch = () => navigate(`/batch/${savedBatch.id}`, { replace: true, state: { warning: savedBatch.warning } })
+  const openSavedBatch = () => navigate(`/batch/${savedBatch.id}${savedBatch.atRisk ? '#rescue-discount' : ''}`, { replace: true, state: { warning: savedBatch.warning } })
 
   const retryPublish = async () => {
     if (publishLoading) return
@@ -311,7 +311,6 @@ export default function NewBatch() {
         <header className="page-title-header">
           <PageTitle>Add Batch</PageTitle>
         </header>
-        <p className="flow-hint">Capture a photo, confirm the AI analysis, then save the batch to inventory or list it for rescue.</p>
 
         <form className="card auth-form new-batch-form" onSubmit={handleSubmit}>
           <ol className="flow-steps" aria-label="Add batch steps">
@@ -334,32 +333,34 @@ export default function NewBatch() {
             <input type="number" min="0" step="0.01" value={form.base_price_per_kg} onChange={(e) => set('base_price_per_kg', e.target.value)} required />
             {usable && <BenchmarkReference crop={detectedCrop} />}
           </div>
-          {previewStatus === 'AMBER' && <p className="field-hint">Review the automatic rescue discount after saving.</p>}
+          <div className="panel-fields panel-rescue-discount" role="status">
+            <strong>Rescue discount</strong>
+            <span>{previewStatus === 'AMBER' ? 'Save this batch to review its discount.'
+              : previewStatus === 'RED' ? 'Rotten batches cannot be discounted.'
+              : previewStatus ? 'Available when the batch becomes At-Risk.' : 'Scan the produce to check eligibility.'}</span>
+          </div>
           <div className="input-group">
             <label className="checkbox-label">
               <input type="checkbox" checked={harvestKnown} onChange={(e) => setHarvestKnown(e.target.checked)} />
               I know when this produce was harvested
             </label>
-            {harvestKnown ? (
+            {harvestKnown && (
               <>
                 <label htmlFor="harvest-datetime">Harvest Date & Time</label>
                 <input id="harvest-datetime" type="datetime-local" value={form.harvest_datetime} onChange={(e) => set('harvest_datetime', e.target.value)} required />
               </>
-            ) : (
-              <p className="field-hint">Optional. If unknown, the batch is recorded as added now and freshness aging starts from its registration time.</p>
             )}
           </div>
           <div className="input-group">
-            <label>Product photo (ESP32-CAM, Phone Camera, or upload)</label>
+            <label htmlFor="batch-photo">Product photo</label>
             <div className="camera-actions">
               <button type="button" className="btn btn-outline-dark" onClick={handleCaptureClick} disabled={analyzing || camLoading}>
-                Use Phone Camera
+                Take photo
               </button>
-              <span className="camera-hint">or upload from device</span>
             </div>
             {onlineCams.length > 0 && (
               <button type="button" className="btn btn-outline-dark cam-photo-btn" onClick={useCameraPhoto} disabled={analyzing || camLoading}>
-                {camLoading ? 'Getting photo from camera…' : 'Use photo from my ESP32-CAM'}
+                {camLoading ? 'Getting photo from camera…' : 'Use stall camera'}
               </button>
             )}
             <input
@@ -371,11 +372,10 @@ export default function NewBatch() {
               onChange={(e) => handleImage(e, 'PHONE')}
               style={{ display: 'none' }}
             />
-            <input type="file" accept="image/*" disabled={analyzing || camLoading} onChange={(e) => handleImage(e, 'UPLOAD')} />
+            <input id="batch-photo" type="file" accept="image/*" disabled={analyzing || camLoading} onChange={(e) => handleImage(e, 'UPLOAD')} />
             {analysis && !canCreateFromScan && !savedBatch && (
               <p className="field-hint">{BATCH_DEADLINE_EXPIRED}</p>
             )}
-            {!imageFile && <p className="field-hint">A photo must be captured or uploaded and pass AI vegetable analysis before this product can be saved.</p>}
             {imagePreview && <img src={imagePreview} alt="Preview" className="image-preview" />}
           </div>
 
@@ -390,7 +390,6 @@ export default function NewBatch() {
               <div className="analysis-none__icon"><ScanSearch size={26} /></div>
               <h4>{analysis.message || NO_VEGETABLE_TEXT}</h4>
               <p>{NO_VEGETABLE_HINT}</p>
-              <p className="error-text">This photo cannot be listed. Retake it with one supported vegetable clearly visible.</p>
               <button type="button" className="btn btn-green" onClick={retakePhoto}>Retake photo</button>
             </div>
           )}
@@ -405,7 +404,6 @@ export default function NewBatch() {
           {lowConfidence && (
             <div className="analysis-result card inner-card analysis-mismatch">
               <p className="scan-warn"><AlertTriangle size={16} /> Freshness confidence is too low to verify this photo.</p>
-              <p className="error-text">This photo cannot be listed until the produce is clearly visible.</p>
               <button type="button" className="btn btn-green" onClick={retakePhoto}>Retake photo</button>
             </div>
           )}
@@ -432,9 +430,6 @@ export default function NewBatch() {
                   </div>
                 </div>
               )}
-              {usable.low_confidence && (
-                <p className="error-text">Low confidence: retake the photo with one vegetable in clear view.</p>
-              )}
               <p>Days to spoil: <strong>{formatDays(previewDays)}</strong></p>
               <p>ML confidence: <strong>{confidencePct(usable.ml_confidence)}</strong></p>
             </div>
@@ -450,11 +445,10 @@ export default function NewBatch() {
                 </option>
               ))}
             </select>
-            <p className="field-hint">DHT22 readings from this stall automatically update all listed batches, including days to spoil, CHU, and VPD.</p>
           </div>
           <div className="input-group">
-            <label>Notes</label>
-            <textarea rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
+            <label htmlFor="batch-notes">Notes (optional)</label>
+            <textarea id="batch-notes" rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
           </div>
 
           {error && <p className="error-text">{error}</p>}

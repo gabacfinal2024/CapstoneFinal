@@ -53,7 +53,7 @@ export function NotificationsProvider({ children }) {
       return navigate(deviceId ? `/devices/${deviceId}` : '/devices', { state: { iotAlert } })
     }
     if (n.notification_type === 'AT_RISK_BATCH' && n.product_id) {
-      return navigate(`/batch/${n.product_id}`)
+      return navigate(`/batch/${n.product_id}#rescue-discount`)
     }
     if (['MARKETPLACE', 'PRICE_DROP', 'AT_RISK_LISTING'].includes(n.notification_type) && n.product_id) {
       try {

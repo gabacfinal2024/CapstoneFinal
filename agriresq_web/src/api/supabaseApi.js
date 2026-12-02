@@ -293,8 +293,8 @@ export const api = {
     if (error) throw new Error(error.message)
     if (!product) return { product: null, listing: null }
     await attachClimate([product])
-    const { data: listing } = await supabase.from('marketplace_listings').select('*').eq('product_id', id).maybeSingle()
-    return { product, listing: listing || null }
+    const { data: listing, error: listingFailure } = await supabase.from('marketplace_listings').select('*').eq('product_id', id).maybeSingle()
+    return { product, listing: listingFailure ? undefined : listing ?? null, listingError: listingFailure?.message }
   },
 
   /** Operators / stalls, for naming the per-stall climate (admins can read every profile). */

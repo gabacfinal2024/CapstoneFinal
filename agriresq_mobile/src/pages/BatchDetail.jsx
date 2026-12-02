@@ -23,11 +23,16 @@ const TIMELINE = ['At Stall', 'Camera Vision / AI Analysis', 'Listed']
 
 export default function BatchDetail() {
   const { id } = useParams()
+  return <BatchDetailView key={id} id={id} />
+}
+
+function BatchDetailView({ id }) {
   const location = useLocation()
   const { user } = useAuth()
   const photoInput = useRef(null)
   const [batch, setBatch] = useState(null)
   const [listing, setListing] = useState(undefined)
+  const [listingError, setListingError] = useState('')
   const [prediction, setPrediction] = useState(null)
   const [detection, setDetection] = useState(null)
   const [error, setError] = useState('')
@@ -36,10 +41,13 @@ export default function BatchDetail() {
   const [updatingPhoto, setUpdatingPhoto] = useState(false)
   const analysis = useBatchAnalysis(id)
 
-  // polls only while the tab is visible and stops on unmount
+  const loadListing = () => api.getListingByProduct(id)
+    .then((next) => { setListing(next); setListingError('') })
+    .catch((err) => setListingError(err.message || 'Could not load listing details.'))
+
   usePolling(() => {
     api.batch(id).then((b) => { setBatch(b); setError('') }).catch((err) => { console.error(err); setError(err.message || 'Could not load this batch.') })
-    api.getListingByProduct(id).then(setListing).catch((err) => { console.error(err) })
+    loadListing()
     api.predict(id).then(setPrediction).catch(console.error)
     api.batchDetectionPercent(id).then(setDetection).catch(() => setDetection(null))
   }, 30000)
@@ -113,6 +121,15 @@ export default function BatchDetail() {
           <StatusBadge status={batch.freshness_status} showPercent percent={batch.freshness_percent} />
         </div>
 
+        {ownsBatch && (
+          <ListingPricing batch={batch} listing={listing} listingError={listingError} onRetryListing={loadListing}
+            onSaved={(saved) => {
+              setListing(saved)
+              setListingError('')
+              setBatch((current) => ({ ...current, is_listed: true }))
+            }} />
+        )}
+
         <FreshnessGauge
           percent={batch.freshness_percent}
           status={batch.freshness_status}
@@ -134,18 +151,9 @@ export default function BatchDetail() {
           </div>
         </section>
 
-        {ownsBatch && batch.freshness_status !== 'RED' && Number(batch.quantity_kg) > 0
-          && listing !== undefined && listing?.listing_status !== 'SOLD' && (
-          <ListingPricing key={id} batch={batch} listing={listing} onSaved={(saved) => {
-            setListing(saved)
-            setBatch((current) => ({ ...current, is_listed: true }))
-          }} />
-        )}
-
         {canUpdatePhoto && (
           <section className="detail-section card">
             <h3>Update listing photo</h3>
-            <p className="muted">Capture a new photo of this unsold batch. AI analysis will refresh the listing while preserving its original listed date.</p>
             <input ref={photoInput} type="file" accept="image/*" capture="environment" onChange={updatePhoto} hidden />
             <button type="button" className="btn btn-outline" onClick={() => photoInput.current?.click()} disabled={updatingPhoto}>
               {updatingPhoto ? <><Loader2 size={16} className="spin" /> Analyzing photo…</> : <><Camera size={16} /> Capture updated photo</>}
@@ -167,7 +175,6 @@ export default function BatchDetail() {
           fallback={{ days: batch.predicted_shelf_life, status: batch.freshness_status, percent: batch.freshness_percent }}
           showCamera={false}
         />
-        <p className="batch-privacy-note">Buyers only see the calculated days to spoil and the camera confidence, never your sensor readings.</p>
 
         <section className="detail-section card">
           <h3>Status Timeline</h3>
