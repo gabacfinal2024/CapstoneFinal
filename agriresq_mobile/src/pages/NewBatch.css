@@ -1,7 +1,29 @@
 .flow-hint { font-size: 13px; color: var(--gray-600); margin-bottom: 16px; }
 .new-batch-form { margin: 0 !important; }
 .inner-card { background: var(--gray-50); margin-bottom: 16px; padding: 12px; }
-.flow-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px; color: var(--primary); font-weight: 500; }
+.flow-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 0.85rem;
+  margin: 0 0 1.25rem;
+  padding: 0.875rem;
+  border: 1px solid var(--gray-100);
+  border-radius: 12px;
+  background: var(--gray-50);
+  list-style: none;
+  color: var(--primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.flow-steps li { display: flex; align-items: center; gap: 0.45rem; line-height: 1.35; }
+.flow-steps li span {
+  display: grid;
+  flex: 0 0 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border-radius: 50%;
+  background: #e2f1e9;
+}
 .image-preview { width: 100%; max-height: 180px; object-fit: cover; border-radius: 12px; margin-top: 8px; }
 .camera-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
 .camera-actions .btn { padding: 10px 14px; font-size: 14px; }

@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase'
 import { deviceApi } from '../api/deviceApi'
 
 export const BANTAY_PRESYO_URL = 'https://cagayandeoro.da.gov.ph/index.php/price-monitoring/'
+export const DA_NATIONAL_PRICE_URL = 'https://www.da.gov.ph/price-monitoring/'
 export const OPERATOR_TERMS_VERSION = '2026-11-30'
 
 export async function latestOperatorRequest() {

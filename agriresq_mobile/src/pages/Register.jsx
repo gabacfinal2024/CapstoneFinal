@@ -67,15 +67,11 @@ export default function Register() {
             <button type="button" className="btn-link small" onClick={() => setShowPassword((s) => !s)}>{showPassword ? 'Hide' : 'Show'}</button>
           </div>
         </div>
-        <p className="auth-note">
-          New accounts start as <strong>Rescue Buyers</strong>. To sell as a stall operator, apply from your Profile after signing in. An administrator reviews the request.
-        </p>
         <fieldset className="auth-consent">
           <legend>Terms and conditions</legend>
-          <p>AgriResQ asks to use the data it collects, including your name and the photos you submit, to analyze produce freshness and evaluate how the app performs.</p>
           <label>
             <input type="checkbox" required checked={form.analysisConsent} onChange={(e) => set('analysisConsent', e.target.checked)} />
-            <span>I agree to this use of my data, photos, and name for analysis.</span>
+            <span>I agree that AgriResQ may use my name, submitted photos, and other app data to analyze produce freshness and evaluate the app.</span>
           </label>
         </fieldset>
         {error && <p className="error-text">{error}</p>}

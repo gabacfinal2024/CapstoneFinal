@@ -85,11 +85,8 @@ export default function Register({ onBack }) {
             </div>
           ) : (
             <>
-              <p style={{ fontSize: "24px", fontWeight: 700, margin: "0 0 4px", color: "#1a1a1a" }}>
+              <p style={{ fontSize: "24px", fontWeight: 700, margin: "0 0 1.5rem", color: "#1a1a1a" }}>
                 Create account
-              </p>
-              <p style={{ fontSize: "14px", color: "#64748b", margin: "0 0 2rem" }}>
-                Register a new AgriResQ account
               </p>
 
               <form onSubmit={handleSubmit}>
@@ -144,10 +141,6 @@ export default function Register({ onBack }) {
                     }}
                   />
                 </div>
-
-                <p style={{ fontSize: "13px", color: "#475569", background: "#ecfdf5", borderRadius: "8px", padding: "10px 14px", margin: "0 0 1rem", lineHeight: 1.4 }}>
-                  New accounts start as rescue buyers. To sell as a stall operator, apply from the mobile app. An administrator reviews the request.
-                </p>
 
                 <div style={{ marginBottom: "1rem" }}>
                   <label style={{ fontSize: "12px", color: "#64748b", display: "block", marginBottom: "6px" }}>

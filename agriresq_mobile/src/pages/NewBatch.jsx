@@ -323,12 +323,12 @@ export default function NewBatch() {
         <p className="flow-hint">Capture a photo, confirm the AI analysis, then save the batch to inventory or list it for rescue.</p>
 
         <form className="card auth-form new-batch-form" onSubmit={handleSubmit}>
-          <div className="flow-steps card inner-card">
-            <div className="step">1. Product details</div>
-            <div className="step">2. Product photo</div>
-            <div className="step">3. Freshness analysis</div>
-            <div className="step">4. Save & list</div>
-          </div>
+          <ol className="flow-steps" aria-label="Add batch steps">
+            <li><span aria-hidden="true">1</span>Product details</li>
+            <li><span aria-hidden="true">2</span>Product photo</li>
+            <li><span aria-hidden="true">3</span>Freshness analysis</li>
+            <li><span aria-hidden="true">4</span>Save &amp; list</li>
+          </ol>
 
           <div className="input-group">
             <label>Crop Type</label>
@@ -347,6 +347,10 @@ export default function NewBatch() {
             <input type="number" min="0" step="0.01" value={form.base_price_per_kg} onChange={(e) => set('base_price_per_kg', e.target.value)} required />
             <BenchmarkReference crop={form.crop_type} />
           </div>
+          <RescueDiscountFields atRisk={previewStatus === 'AMBER'} currentPrice={regularTotal}
+            inactiveHint={previewStatus ? 'Available when the batch is marked At-Risk.' : 'Analyze a product photo to check if this batch qualifies.'}
+            enabled={form.rescue_discount_enabled} setEnabled={(value) => set('rescue_discount_enabled', value)}
+            price={form.rescue_price} setPrice={(value) => set('rescue_price', value)} />
           <div className="input-group">
             <label className="checkbox-label">
               <input type="checkbox" checked={harvestKnown} onChange={(e) => setHarvestKnown(e.target.checked)} />
@@ -456,14 +460,6 @@ export default function NewBatch() {
               )}
               <p>Days to spoil: <strong>{formatDays(usable.days_to_spoil)}</strong></p>
               <p>ML confidence: <strong>{confidencePct(usable.ml_confidence)}</strong></p>
-              {previewStatus === 'AMBER' && (
-                <div className="panel-fields">
-                  <p>Regular batch price ₱{regularTotal}</p>
-                  <RescueDiscountFields atRisk currentPrice={regularTotal} enabled={form.rescue_discount_enabled}
-                    setEnabled={(value) => set('rescue_discount_enabled', value)} price={form.rescue_price}
-                    setPrice={(value) => set('rescue_price', value)} />
-                </div>
-              )}
             </div>
           )}
 

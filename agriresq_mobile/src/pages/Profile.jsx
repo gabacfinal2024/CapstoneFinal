@@ -19,9 +19,9 @@ export default function Profile() {
   const [saving, setSaving] = useState(false)
   const [stats, setStats] = useState(null)
   useEffect(() => {
-    if (!user?.role) return
+    if (!isOperator) return
     api.profileStats(user.role).then(setStats).catch(() => setStats({}))
-  }, [user?.id, user?.role])
+  }, [user?.id, user?.role, isOperator])
 
   const handleFile = async (e) => {
     const input = e.target
@@ -134,23 +134,16 @@ export default function Profile() {
           <p className="notice warning">Contact an administrator to verify your stall operator account.</p>
         )}
 
-        <section className="stats-row">
-          {isOperator ? (
-            <>
+        {isOperator && (
+          <section className="stats-row">
               <div className="stat card"><strong>{stats?.batches ?? '—'}</strong><span>Batches</span></div>
               <div className="stat card"><strong>{stats?.sold ?? '—'}</strong><span>Sold</span></div>
               <div className="stat card">
                 <strong>{stats?.rating ? `★ ${stats.rating.average.toFixed(1)}` : '—'}</strong>
                 <span>{stats?.rating ? `${stats.rating.count} rating${stats.rating.count === 1 ? '' : 's'}` : 'No ratings yet'}</span>
               </div>
-            </>
-          ) : (
-            <>
-              <div className="stat card"><strong>{stats?.orders ?? '—'}</strong><span>Chats</span></div>
-              <div className="stat card"><strong>{stats?.completed ?? '—'}</strong><span>Completed</span></div>
-            </>
-          )}
-        </section>
+          </section>
+        )}
 
         <section className="settings-list card">
           {menu.map(({ icon: Icon, label, hint, onClick }) => (

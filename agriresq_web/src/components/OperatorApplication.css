@@ -4,7 +4,7 @@
   --operator-line: #dce8e1;
   --operator-green: #16674d;
   overflow: hidden;
-  margin-block: 1.125rem;
+  margin-block: 1.5rem;
   border: 1px solid var(--operator-line);
   border-radius: 1rem;
   background: #fff;
@@ -26,7 +26,7 @@
   display: flex;
   align-items: flex-start;
   gap: 0.875rem;
-  padding: clamp(1rem, 3vw, 1.45rem);
+  padding: clamp(1.125rem, 4vw, 1.5rem);
   background: linear-gradient(115deg, #eaf6ee, #f7faf8);
   border-bottom: 1px solid var(--operator-line);
 }
@@ -44,12 +44,12 @@
 }
 .operator-application__icon--small { width: 2.25rem; height: 2.25rem; border-radius: 0.6rem; }
 
-.operator-application__body { padding: clamp(1rem, 3vw, 1.45rem); }
-.operator-application__intro, .operator-application__form { display: grid; gap: 0.95rem; }
+.operator-application__body { padding: clamp(1.125rem, 4vw, 1.5rem); }
+.operator-application__intro, .operator-application__form { display: grid; gap: 1.125rem; }
 .operator-application__requirements {
   display: grid;
   gap: 0.58rem;
-  margin: -0.25rem 0 0.2rem;
+  margin: 0;
   padding: 0;
   list-style: none;
   color: var(--operator-muted);
@@ -143,7 +143,7 @@
   font: inherit;
   font-size: max(1rem, 16px);
 }
-.operator-application__field textarea { resize: vertical; }
+.operator-application__field textarea { line-height: 1.4; resize: vertical; }
 .operator-application__field input::placeholder, .operator-application__field textarea::placeholder { color: #5b7066; }
 .operator-application :focus-visible { outline: 2px solid #1c7557; outline-offset: 3px; }
 .operator-application h3:focus { outline: none; }
@@ -249,6 +249,7 @@
 }
 
 @media (max-width: 380px) {
+  .operator-application__intro > button { width: 100%; }
   .operator-application__steps li { align-items: flex-start; flex-direction: column; }
   .operator-application__actions > button { flex: 1 0 auto; }
 }

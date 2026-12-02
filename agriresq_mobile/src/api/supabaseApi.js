@@ -245,7 +245,7 @@ export const api = {
 
   async _ensureListing(product, discountEnabled = false, rescuePrice = null) {
     const currentPrice = (Number(product.base_price_per_kg) * Number(product.quantity_kg)).toFixed(2)
-    return saveListing(product.id, currentPrice, product.freshness_status === 'AMBER' && discountEnabled, rescuePrice)
+    return saveListing(product.id, currentPrice, product.freshness_status === 'AMBER' && Number(currentPrice) > 0 && discountEnabled, rescuePrice)
   },
 
   async getListingByProduct(productId) {

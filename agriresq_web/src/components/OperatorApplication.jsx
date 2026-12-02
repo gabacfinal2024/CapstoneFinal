@@ -219,20 +219,18 @@ export default function OperatorApplication() {
                   <div className="operator-application__field">
                     <label htmlFor={id + '-stall'}>Stall number</label>
                     <input id={id + '-stall'} value={stall} onChange={(event) => setStall(event.target.value)} required
-                      maxLength={100} placeholder="e.g. B-12" aria-describedby={id + '-stall-hint'} />
-                    <small id={id + '-stall-hint'}>Use the number shown on your lease, permit, or clearance.</small>
+                      maxLength={100} placeholder="e.g. B-12" />
                   </div>
                   <div className="operator-application__field">
-                    <label htmlFor={id + '-note'}>Note for the reviewer <span>Optional</span></label>
-                    <textarea id={id + '-note'} value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} rows={3}
-                      placeholder="Add details that may help the administrator review your application." />
+                    <label htmlFor={id + '-note'}>Notes <span>Optional</span></label>
+                    <textarea id={id + '-note'} value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} rows={1} />
                   </div>
                 </>
               )}
               {stage === 1 && (
                 <>
                   <p className="operator-application__hint"><LockKeyhole size={16} aria-hidden="true" />
-                    PDF, JPG, or PNG. Up to 3 MB per file. Only authorized administrators can access your documents.
+                    PDF, JPG, or PNG. Up to 3 MB per file.
                   </p>
                   {documentFields.map((field) => (
                     <DocumentUpload key={field.name} field={field} file={documents[field.name]}

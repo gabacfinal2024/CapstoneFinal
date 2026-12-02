@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { activeBenchmark, BANTAY_PRESYO_URL, pesoPrice, saveListing } from '../api/panelWorkflows'
+import { activeBenchmark, BANTAY_PRESYO_URL, DA_NATIONAL_PRICE_URL, pesoPrice, saveListing } from '../api/panelWorkflows'
 import './PanelWorkflows.css'
 
 export function BenchmarkReference({ crop }) {
@@ -26,24 +26,35 @@ export function BenchmarkReference({ crop }) {
           <small>{row.frequency === 'DAILY' ? row.period_start : row.period_start + ' to ' + row.period_end} · Advisory reference</small>
         </>
       ) : <span>No active Cagayan de Oro report on file for this crop.</span>}
-      <a href={row ? row.source_url : BANTAY_PRESYO_URL} target="_blank" rel="noreferrer">View Bantay Presyo source</a>
+      <div className="panel-benchmark-links">
+        {row?.source_url && row.source_url !== BANTAY_PRESYO_URL && (
+          <a href={row.source_url} target="_blank" rel="noreferrer">View source report</a>
+        )}
+        <a href={BANTAY_PRESYO_URL} target="_blank" rel="noreferrer">DA Region 10 prices</a>
+        <a href={DA_NATIONAL_PRICE_URL} target="_blank" rel="noreferrer">DA national prices</a>
+      </div>
     </aside>
   )
 }
 
-export function RescueDiscountFields({ atRisk, currentPrice, enabled, setEnabled, price, setPrice }) {
-  if (!atRisk) return null
+export function RescueDiscountFields({ atRisk, currentPrice, enabled, setEnabled, price, setPrice,
+  inactiveHint = 'Available when the batch is marked At-Risk.',
+}) {
   const regular = Number(currentPrice)
   const rescue = Number(price)
+  const canDiscount = atRisk && regular > 0
   const valid = price !== '' && rescue >= 0 && rescue < regular
   return (
-    <>
+    <div className="panel-fields panel-rescue-discount">
       <label className="panel-checkbox">
-        <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+        <input type="checkbox" checked={canDiscount && enabled} disabled={!canDiscount}
+          onChange={(event) => setEnabled(event.target.checked)} />
         Apply rescue discount
       </label>
-      {enabled && (
+      {!canDiscount && <small>{atRisk ? 'Enter a regular price above zero to set a discount.' : inactiveHint}</small>}
+      {canDiscount && enabled && (
         <>
+          <small>Regular batch price {pesoPrice(regular)}</small>
           <label>Discounted price for this batch (₱)
             <input type="number" step="0.01" min="0" max={Math.max(0, regular - 0.01).toFixed(2)}
               value={price} onChange={(event) => setPrice(event.target.value)} required />
@@ -51,7 +62,7 @@ export function RescueDiscountFields({ atRisk, currentPrice, enabled, setEnabled
           <small>{valid ? (100 * (regular - rescue) / regular).toFixed(2) + '% off' : 'Enter a price below the regular batch price.'}</small>
         </>
       )}
-    </>
+    </div>
   )
 }
 
@@ -72,7 +83,7 @@ export default function ListingPricing({ batch, listing, onSaved }) {
     setMessage('')
     setBusy(true)
     try {
-      const saved = await saveListing(batch.id, currentPrice, atRisk && enabled, price)
+      const saved = await saveListing(batch.id, currentPrice, atRisk && Number(currentPrice) > 0 && enabled, price)
       onSaved(saved)
       setMessage(active ? 'Listing price updated.' : 'Listing published.')
     } catch (err) {
@@ -93,7 +104,6 @@ export default function ListingPricing({ batch, listing, onSaved }) {
         <BenchmarkReference crop={batch.crop_type} />
         <RescueDiscountFields atRisk={atRisk} currentPrice={currentPrice} enabled={enabled}
           setEnabled={setEnabled} price={price} setPrice={setPrice} />
-        {!atRisk && <small>Rescue discounts become available when this batch is marked At-Risk.</small>}
         {error && <p className="panel-error" role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
         <button type="submit" className="panel-action" disabled={busy}>

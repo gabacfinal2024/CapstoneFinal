@@ -39,6 +39,7 @@
 .panel-benchmark {
   display: grid;
   gap: 0.25rem;
+  margin-block: 0.45rem;
   padding: 0.7rem 0.85rem;
   border-radius: 0.45rem;
   background: #edf5f0;
@@ -46,4 +47,7 @@
   font-size: 0.85rem;
 }
 .panel-benchmark a { color: #155840; text-decoration: underline; }
+.panel-benchmark-links { display: flex; flex-wrap: wrap; column-gap: 0.85rem; row-gap: 0.2rem; margin-top: 0.3rem; }
+.panel-rescue-discount { padding: 0.7rem 0.85rem; border: 1px solid #dce6e1; border-radius: 0.45rem; }
+.panel-rescue-discount small { color: #52675c; }
 .panel-error { color: #992528; }
