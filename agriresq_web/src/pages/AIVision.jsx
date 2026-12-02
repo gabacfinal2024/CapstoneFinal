@@ -1,64 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import PageTitle from '../components/PageTitle';
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Camera, Clock, Eye, ImageIcon, Loader2, Maximize2, ScanLine, StopCircle, Upload, X } from 'lucide-react'
-import { CROPS, cropLabel, deviceApi, formatDateTime, canOperate, isDetected, isSensor, scanBadgeStatus, scanImageSrc, timeAgo } from '../api/deviceApi'
+import { AlertTriangle, Camera, Clock, Eye, ImageIcon, Loader2, Maximize2, ScanLine, StopCircle, X } from 'lucide-react'
+import { cropLabel, deviceApi, formatDateTime, canOperate, isDetected, isSensor, scanBadgeStatus, scanImageSrc, timeAgo } from '../api/deviceApi'
 import { useNow, usePolling } from '../hooks/usePolling'
 import LiveCameraView from '../components/LiveCameraView'
+import UploadAnalyzer from '../components/UploadAnalyzer'
 import ScanResultCard from '../components/ScanResultCard'
 import StatusBadge from '../components/StatusBadge'
 import { AccessBadge, IpAddress,NetworkFacts, OnlinePill } from '../components/DeviceBits'
-
-function UploadAnalyzer() {
-  const [file, setFile] = useState(null)
-  const [preview, setPreview] = useState(null)
-  const [crop, setCrop] = useState('EGGPLANT')
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState(null)
-  const [error, setError] = useState('')
-
-  const pick = (e) => {
-    const f = e.target.files?.[0]
-    if (!f) return
-    setFile(f)
-    setPreview(URL.createObjectURL(f))
-    setResult(null)
-    setError('')
-  }
-
-  const analyze = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      setResult(await deviceApi.analyzeUpload(file, crop))
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-      <div className="flex items-center gap-2 font-bold text-slate-800"><Upload size={18} className="text-[#2A6B48]" /> Analyse a photo</div>
-      <p className="text-xs text-slate-500">No camera nearby? Upload a photo of one eggplant, cucumber or carrot on a plain background. Photos of anything else are rejected.</p>
-      <div className="flex flex-wrap gap-3 items-center">
-        <input type="file" accept="image/*" onChange={pick} className="text-sm" aria-label="Photo to analyse" />
-        <select value={crop} onChange={(e) => setCrop(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-sm" aria-label="Expected crop">
-          {CROPS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </select>
-        <button onClick={analyze} disabled={!file || busy}
-                className="px-4 py-2 rounded-xl font-bold text-white bg-[#2A6B48] hover:bg-[#1f5035] disabled:opacity-50 flex items-center gap-2 text-sm">
-          {busy && <Loader2 size={14} className="animate-spin" />} Analyse
-        </button>
-      </div>
-      {preview && !result && <img src={preview} alt="Selected" className="max-h-48 rounded-xl border border-slate-100" />}
-      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
-      {/* the card handles: nothing detected / crop mismatch / low confidence */}
-      {result && <ScanResultCard scan={result} title="Uploaded photo" />}
-    </div>
-  )
-}
 
 const offlineNote = (device, now) => (device.last_seen
   ? `Last seen ${timeAgo(device.last_seen, now)} (${formatDateTime(device.last_seen)})`

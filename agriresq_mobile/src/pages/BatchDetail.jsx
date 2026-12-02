@@ -69,7 +69,7 @@ export default function BatchDetail() {
     setPhotoError('')
     setPhotoMessage('')
     try {
-      const scan = await deviceApi.analyzePhoto(file, crop, { source: 'PHONE', productId: id })
+      const scan = await deviceApi.analyzePhoto(file, { source: 'PHONE', productId: id })
       if (scan.detected !== true || scan.crop_mismatch || scan.low_confidence ||
           String(scan.detected_crop || '').toUpperCase() !== crop) {
         throw new Error(scan.message || 'The photo must clearly show the same supported crop before it can replace the listing photo.')

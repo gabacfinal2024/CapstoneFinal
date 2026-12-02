@@ -389,7 +389,6 @@ class AnalyzeFreshnessView(APIView):
                 image_bytes = request.data  # The ImageParser gives us the bytes here
                 if image_bytes is None:
                     return Response({'error': 'No image data received.'}, status=400)
-                crop_type = request.headers.get('X-Crop-Type', 'EGGPLANT').upper()
 
             # 2. Handle React Web App / Mobile App (Multipart Form)
             else:
@@ -397,10 +396,9 @@ class AnalyzeFreshnessView(APIView):
                 if not image_file:
                     return Response({'error': 'Image file required.'}, status=400)
                 image_bytes = image_file.read()
-                crop_type = request.data.get('crop_type', 'EGGPLANT').upper()
 
             from .vision import analyze_crop_image
-            result = analyze_crop_image(image_bytes, crop_type)
+            result = analyze_crop_image(image_bytes)
             return Response(result)
 
         except Exception as e:
@@ -421,7 +419,6 @@ class IotAnalyzeProductView(APIView):
 
     def post(self, request):
         image = request.FILES.get('image')
-        crop_type = request.data.get('crop_type', 'EGGPLANT').upper()
         quantity_kg = request.data.get('quantity_kg', 10)
         base_price = request.data.get('base_price_per_kg', 30)
         if not image:
@@ -441,15 +438,15 @@ class IotAnalyzeProductView(APIView):
         if len(profiles) != 1 or not verified_operator_profile(profiles[0]):
             raise PermissionDenied('The device owner must have a verified stall operator account.')
 
-        result = analyze_crop_image(image.read(), crop_type)
-        if not result['detected'] or result['crop_mismatch']:
+        result = analyze_crop_image(image.read())
+        if not result['detected'] or result['low_confidence']:
             return Response(result, status=200)     # nothing to save: no eggplant/cucumber/carrot in view
         status = result['freshness_status']
 
         try:
             product = supabase_insert('products', {
                 'operator_id': profiles[0]['id'],
-                'crop_type': crop_type,
+                'crop_type': result['detected_crop'],
                 'quantity_kg': quantity_kg,
                 'base_price_per_kg': base_price,
                 'current_price_per_kg': base_price,

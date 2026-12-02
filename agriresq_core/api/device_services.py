@@ -64,7 +64,7 @@ _DEVICE_BATCH = object()
 
 def run_scan(image_bytes, device=None, source='AUTO', crop_type=None, operator_id=None, product_id=_DEVICE_BATCH):
     """Analyse an image, save it as a DeviceScan and (for real detections) update the linked batch."""
-    crop = crop_type or (device.crop_type if device else 'EGGPLANT')
+    crop = crop_type or 'ALL'
     result, annotated = analyze_image(image_bytes, crop)
 
     scan = DeviceScan.objects.create(
@@ -102,8 +102,8 @@ def run_scan(image_bytes, device=None, source='AUTO', crop_type=None, operator_i
             from .messenger_service import enqueue_scan_notification
             enqueue_scan_notification(scan.pk)
 
-    if device and device.product_id and result['detected'] and not result['crop_mismatch'] \
-            and not result['low_confidence']:
+    if (device and scan.product_id and scan.product_id == device.product_id and result['detected']
+            and not result['crop_mismatch'] and not result['low_confidence']):
         try:
             ml_override(device, scan)
         except Exception as exc:   # never fail the device upload because Supabase is unreachable
@@ -193,7 +193,7 @@ def ml_override(device, scan):
         return
     # Accuracy: judge the batch on its recent accepted scans together, not on one frame. The stored ML confidence is
     # that combined figure (mean probability of the agreeing scans x the share that agree).
-    summary = camera_summary(accepted_scans(product['id']))
+    summary = camera_summary(accepted_scans(product['id'], crop_type=product_crop))
     supabase_update('products', {'id': product['id']}, {
         'ml_confidence': round(summary['confidence'] if summary else scan.ml_confidence, 2)})
     if scan.state == 'fresh':

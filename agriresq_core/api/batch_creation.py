@@ -9,15 +9,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .device_views import CROPS, gallery_listing_status, operator_devices
-from .models import DeviceScan
+from .device_views import gallery_listing_status, operator_devices
+from .models import CROP_TYPES, DeviceScan
 from .scan_listing import BATCH_DEADLINE_EXPIRED, listing_deadline
 from .supabase_auth import IsStallOperator, SupabaseAuthentication
 from .supabase_client import has_service_key, supabase_insert
 
 
 class BatchDetails(serializers.Serializer):
-    crop_type = serializers.ChoiceField(choices=sorted(CROPS))
     quantity_kg = serializers.DecimalField(max_digits=8, decimal_places=2, min_value=Decimal('0.01'))
     base_price_per_kg = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
     freshness_status = serializers.ChoiceField(choices=('GREEN', 'AMBER', 'RED'))
@@ -51,9 +50,10 @@ class CreateBatchFromScanView(APIView):
         values = details.data
         severity = {'GREEN': 0, 'AMBER': 1, 'RED': 2}
         if (not scan.detected or scan.crop_mismatch or scan.low_confidence or not scan.image
-                or scan.detected_crop != values['crop_type']
+                or scan.detected_crop not in dict(CROP_TYPES)
+                or request.data.get('crop_type', scan.detected_crop) != scan.detected_crop
                 or severity[values['freshness_status']] < severity.get(scan.freshness_status, 0)):
-            raise ValidationError({'scan': 'Run a new scan that clearly shows the selected produce.'})
+            raise ValidationError({'scan': 'Run a new scan that clearly shows one supported vegetable.'})
         try:
             sources, _ = gallery_listing_status([scan], now)
             if scan.id in sources:
@@ -62,6 +62,7 @@ class CreateBatchFromScanView(APIView):
                 raise ValidationError({'scan': BATCH_DEADLINE_EXPIRED})
             batch = supabase_insert('products', {
                 **values,
+                'crop_type': scan.detected_crop,
                 'current_price_per_kg': values['base_price_per_kg'],
                 'discount_percent': 0,
                 'auto_discount_enabled': False,

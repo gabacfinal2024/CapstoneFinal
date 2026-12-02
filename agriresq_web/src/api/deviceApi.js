@@ -161,12 +161,12 @@ export const deviceApi = {
     `/api/batches/${encodeURIComponent(productId)}/verify-listing-scan/`, { method: 'POST' },
   ),
 
-  /** Photo upload fallback (no auth). */
-  analyzeUpload: async (file, cropType) => {
+  analyzeUpload: async (file, saveScan = false) => {
     const form = new FormData()
     form.append('image', file)
-    form.append('crop_type', cropType)
-    const res = await fetchWithTimeout(`${BACKEND_URL}/api/analyze-freshness/`, { method: 'POST', body: form }, 45000)
+    const path = saveScan ? '/api/scans/upload/' : '/api/analyze-freshness/'
+    const headers = saveScan ? await authHeaders() : undefined
+    const res = await fetchWithTimeout(`${BACKEND_URL}${path}`, { method: 'POST', headers, body: form }, 60000)
     if (!res.ok) throw new Error(await readError(res))
     return res.json()
   },

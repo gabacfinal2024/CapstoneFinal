@@ -210,7 +210,6 @@ export const api = {
   async createBatch(body) {
     const status = body.freshness_status || 'GREEN'
     const payload = {
-      crop_type: body.crop_type,
       quantity_kg: body.quantity_kg,
       base_price_per_kg: body.base_price_per_kg ?? body.price_per_kg ?? 0,
       freshness_status: status,
@@ -353,10 +352,9 @@ export const api = {
   },
 
   /** Analyze image via Django backend (ESP32-CAM / upload flow) */
-  async analyzeFreshness(imageFile, cropType) {
+  async analyzeFreshness(imageFile) {
     const form = new FormData()
     form.append('image', imageFile)
-    form.append('crop_type', cropType)
     const res = await fetch(`${BACKEND_URL}/api/analyze-freshness/`, { method: 'POST', body: form })
     const data = await res.json()
     if (!res.ok) throw new Error(data.detail || data.error || 'Analysis failed')

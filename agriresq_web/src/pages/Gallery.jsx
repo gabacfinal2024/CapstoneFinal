@@ -8,6 +8,7 @@ import {
 import { usePolling } from '../hooks/usePolling'
 import ProbabilityBars from '../components/ProbabilityBars'
 import StatusBadge from '../components/StatusBadge'
+import UploadAnalyzer from '../components/UploadAnalyzer'
 import { CopyButton } from '../components/DeviceBits'
 
 const PAGE_SIZE = 40
@@ -370,6 +371,8 @@ export default function Gallery({ canCreateBatch }) {
           </button>
         </div>
       </div>
+
+      {canCreateBatch && <UploadAnalyzer saveScan />}
 
       <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="Listing status">
         {LISTING_FILTERS.map(([value, label]) => (

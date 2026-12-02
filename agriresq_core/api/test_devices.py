@@ -139,7 +139,7 @@ class DeviceFlowTests(TestCase):
 
     def test_full_flow(self):
         code, claim = self.pair_and_claim()
-        self.assertEqual(claim['config']['crop_type'], 'EGGPLANT')
+        self.assertEqual(claim['config']['crop_type'], 'ALL')
         with as_user(OPERATOR):
             r = self.app.get(f'/api/devices/pairing/{code}/')
         self.assertEqual(r.json()['status'], 'CLAIMED')
@@ -157,7 +157,7 @@ class DeviceFlowTests(TestCase):
         with as_user(OPERATOR):
             r = self.app.patch(f'/api/devices/{dev_id}/', {'crop_type': 'cucumber', 'scan_mode': 'interval',
                                                             'scan_interval_s': 60}, format='json')
-            self.assertEqual(r.json()['crop_type'], 'CUCUMBER')
+            self.assertEqual(r.json()['crop_type'], 'ALL')
             self.app.post(f'/api/devices/{dev_id}/command/', {'command': 'reboot'}, format='json')
         r = self.cam.post('/api/devices/heartbeat/', {}, format='json').json()
         self.assertEqual(r['command'], 'reboot')
@@ -263,10 +263,10 @@ class DeviceFlowTests(TestCase):
 
     # ── open-set detection: only eggplant, cucumber and carrot ─────────────
 
-    def test_target_vegetables_are_detected(self):
+    def test_existing_camera_detects_each_crop_without_reconfiguration(self):
         self.pair_and_claim('EGGPLANT')
+        Device.objects.update(crop_type='EGGPLANT')
         for name, crop in (('eggplant', 'EGGPLANT'), ('cucumber', 'CUCUMBER'), ('carrot', 'CARROT')):
-            Device.objects.update(crop_type=crop)
             scan = self.upload(sample(name))
             self.assertTrue(scan['detected'], (name, scan))
             self.assertEqual(scan['detected_crop'], crop)
@@ -390,11 +390,14 @@ class DeviceFlowTests(TestCase):
 
     def test_phone_photo_scan_is_saved_to_the_operator_gallery(self):
         image = SimpleUploadedFile('phone.jpg', solid(), content_type='image/jpeg')
-        with as_user(OPERATOR), mock.patch.object(device_services, 'analyze_image', return_value=fake_analysis()):
+        with as_user(OPERATOR), mock.patch.object(device_services, 'analyze_image',
+                                                  return_value=fake_analysis(crop='CARROT')) as analyze:
             response = self.app.post('/api/scans/upload/', {
                 'image': image, 'crop_type': 'EGGPLANT', 'source': 'PHONE',
             }, format='multipart')
             self.assertEqual(response.status_code, 201, response.content)
+            self.assertEqual(response.json()['detected_crop'], 'CARROT')
+            self.assertEqual(analyze.call_args.args[1], 'ALL')
             gallery = self.app.get('/api/scans/').json()['results']
 
         self.assertEqual(len(gallery), 1)
@@ -479,7 +482,7 @@ class DeviceFlowTests(TestCase):
         shutil.rmtree(out, ignore_errors=True)
 
     def test_analyze_freshness_upload_endpoint(self):
-        r = APIClient().post('/api/analyze-freshness/', {'image': io.BytesIO(sample('carrot')), 'crop_type': 'CARROT'},
+        r = APIClient().post('/api/analyze-freshness/', {'image': io.BytesIO(sample('carrot'))},
                              format='multipart')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertTrue(r.json()['detected'])

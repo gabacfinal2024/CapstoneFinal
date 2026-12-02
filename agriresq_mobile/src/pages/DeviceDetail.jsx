@@ -66,7 +66,6 @@ function settingsFrom(d) {
   return {
     name: d.name || '',
     stall_location: d.stall_location || '',
-    crop_type: d.crop_type || 'EGGPLANT',
     product_id: d.product_id ?? '',
     auto_scan: d.auto_scan !== false,
     scan_mode: d.scan_mode === 'interval' ? 'interval' : 'schedule',
@@ -501,30 +500,17 @@ function DeviceDetailPage({ id }) {
               <label>Stall / location</label>
               <input value={form.stall_location} onChange={(e) => set('stall_location', e.target.value)} />
             </div>
-            {!sensor && <div className="input-group">
-              <label>Produce this camera watches</label>
-              <select value={form.crop_type} onChange={(e) => {
-                const crop = e.target.value
-                const linked = batches.find((b) => String(b.id) === String(form.product_id))
-                set('crop_type', crop)
-                if (linked && crop !== 'ALL' && linked.crop_type !== crop) set('product_id', '')
-              }}>
-                <option value="ALL">All vegetables</option>
-                <option value="EGGPLANT">Eggplant</option>
-                <option value="CUCUMBER">Cucumber</option>
-                <option value="CARROT">Carrot</option>
-              </select>
-            </div>}
+            <p className="field-hint">Detects eggplant, cucumber, and carrot automatically.</p>
             {!sensor && (
               <div className="input-group">
                 <label>Linked batch (scan results update its freshness)</label>
                 <select value={form.product_id} onChange={(e) => set('product_id', e.target.value)}>
                   <option value="">— Not linked —</option>
-                  {batches.filter((b) => b.freshness_status !== 'RED' && (form.crop_type === 'ALL' || b.crop_type === form.crop_type)).map((b) => (
+                  {batches.filter((b) => b.freshness_status !== 'RED').map((b) => (
                     <option key={b.id} value={b.id}>{CROP_LABELS[b.crop_type] || b.crop_type} #{b.id} · {b.quantity_kg} kg</option>
                   ))}
                 </select>
-                {form.crop_type === 'ALL' && <p className="field-hint">Any supported vegetable is recognized; only scans matching the linked batch update its freshness.</p>}
+                <p className="field-hint">Only photos of the linked crop update this batch.</p>
               </div>
             )}
 

@@ -34,7 +34,6 @@ export default function AddDevice() {
     kind: 'CAMERA',
     name: 'Stall Camera',
     stall_location: user?.stall_number ? `Stall ${user.stall_number}` : '',
-    crop_type: 'EGGPLANT',
   })
   const [pairing, setPairing] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -294,16 +293,7 @@ export default function AddDevice() {
               <strong>Stall {user?.stall_number || 'not set'}</strong>
               <small>The device will be registered to your stall. Contact an administrator if this is incorrect.</small>
             </div>
-            {!isSensorSetup && <div className="input-group">
-              <label>Produce this camera watches</label>
-              <select value={details.crop_type} onChange={(e) => setDetails({ ...details, crop_type: e.target.value })}>
-                <option value="ALL">All vegetables</option>
-                <option value="EGGPLANT">Eggplant</option>
-                <option value="CUCUMBER">Cucumber</option>
-                <option value="CARROT">Carrot</option>
-              </select>
-              {details.crop_type === 'ALL' && <p className="field-hint">Scans eggplant, cucumber, and carrot.</p>}
-            </div>}
+            {!isSensorSetup && <p className="field-hint">The camera recognizes eggplant, cucumber, and carrot automatically.</p>}
             <button className="btn btn-green" disabled={busy}>{busy ? 'Preparing…' : isSensorSetup ? 'Get pairing code' : 'Next'}</button>
           </form>
         )}

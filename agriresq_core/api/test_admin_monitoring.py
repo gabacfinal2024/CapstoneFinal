@@ -182,7 +182,7 @@ class AdminMonitoringTests(TestCase):
         path = f'/api/scans/{scan.id}/create-batch/'
         deadline = scan.created_at + timedelta(hours=5)
         payload = {
-            'crop_type': 'CARROT', 'quantity_kg': 10, 'base_price_per_kg': 25,
+            'quantity_kg': 10, 'base_price_per_kg': 25,
             'current_price_per_kg': 25, 'discount_percent': 0, 'freshness_status': 'GREEN',
             'freshness_percent': 90, 'predicted_shelf_life': 4, 'image_url': 'https://example.test/product.jpg',
             'operator_id': BUYER.id, 'scan_listing_deadline': '2099-01-01T01:00:00Z', 'is_listed': True,
@@ -210,6 +210,7 @@ class AdminMonitoringTests(TestCase):
             self.assertEqual(saved['scan_listing_deadline'], deadline.isoformat())
             self.assertEqual(saved['operator_id'], OPERATOR.id)
             self.assertEqual(saved['source_scan_id'], scan.id)
+            self.assertEqual(saved['crop_type'], 'CARROT')
             self.assertFalse(saved['is_listed'])
 
     def test_listing_verification_uses_the_scan_clock_and_checks_batch_ownership(self):
@@ -785,10 +786,12 @@ class FreshnessAnalysisTests(TestCase):
         self.assertEqual(body['agreement'], 'rules_stricter')        # the camera sees good skin, heat used up the days
         self.assertEqual(body['level'], 'LOW')                        # 0.825 mean x 0.667 agree = 0.55: below the 0.6 trust floor
 
-    def test_scans_the_model_was_unsure_about_do_not_count(self):
+    def test_uncertain_scans_and_other_crops_do_not_count(self):
         self.scan('at-risk', 0.5, 10, low_confidence=True)
         self.scan('at-risk', 0.9, 20, detected=False)
         self.scan('at-risk', 0.9, 30, crop_mismatch=True)
+        other_crop = self.scan('rotten', 0.99, 5, detected_crop='CUCUMBER')
+        DeviceScan.objects.filter(pk=other_crop.pk).update(crop_type='CUCUMBER')
         body = self.get(OPERATOR).json()
         self.assertIsNone(body['camera'])
         self.assertEqual(body['level'], 'RULES_ONLY')

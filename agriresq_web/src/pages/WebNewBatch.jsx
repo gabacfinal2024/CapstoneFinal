@@ -8,7 +8,7 @@ import { supabase } from '../lib/supabase'
 async function storeBatchPhoto(scan) {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) throw new Error('Sign in to save this scan.')
-  const response = await fetch(absoluteMedia(scan.image_url))
+  const response = await fetch(absoluteMedia(scan.raw_image_url || scan.image_url))
   if (!response.ok) throw new Error('Could not load the scan photo. Try again or select a newer scan.')
   const photo = await response.blob()
   const path = session.user.id + '/batch-scan-' + scan.id + '.jpg'
@@ -32,10 +32,10 @@ export default function WebNewBatch() {
     setError('')
     try {
       const imageUrl = await storeBatchPhoto(scan)
-      const batch = await deviceApi.createBatchFromScan(scan.id, {
-        crop_type: scan.detected_crop, quantity_kg: form.get('quantity'), base_price_per_kg: form.get('price'),
+      const { data: batch } = await deviceApi.createBatchFromScan(scan.id, {
+        quantity_kg: form.get('quantity'), base_price_per_kg: form.get('price'),
         freshness_status: scan.freshness_status, freshness_percent: Math.round(scan.freshness_percent),
-        predicted_shelf_life: Number(scan.days_to_spoil).toFixed(2),
+        predicted_shelf_life: Math.max(0, Number(scan.days_to_spoil)).toFixed(2),
         image_url: imageUrl, notes: form.get('notes'),
       })
       navigate('/batches/' + batch.id, { replace: true })

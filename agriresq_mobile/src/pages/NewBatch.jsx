@@ -30,7 +30,7 @@ export default function NewBatch() {
   const [analysis, setAnalysis] = useState(null)
   const [now, setNow] = useState(Date.now)
   const [form, setForm] = useState({
-    crop_type: 'EGGPLANT', quantity_kg: '', base_price_per_kg: '',
+    quantity_kg: '', base_price_per_kg: '',
     harvest_datetime: new Date().toISOString().slice(0, 16),
     iot_node_id: '', notes: '', pickup_location: 'Bulua West Terminal',
     rescue_discount_enabled: false, rescue_price: '',
@@ -71,7 +71,6 @@ export default function NewBatch() {
         setPhotoSource(scan.source === 'PHONE' ? 'PHONE' : scan.source === 'UPLOAD' ? 'UPLOAD' : 'MANUAL')
         setUsingGalleryPhoto(true)
         setAnalysis(scan)
-        if (scan.detected_crop) set('crop_type', scan.detected_crop)
         if (scan.device_id != null) set('iot_node_id', String(scan.device_id))
       } catch (err) {
         if (!cancelled) setError(err.message)
@@ -102,6 +101,7 @@ export default function NewBatch() {
     setPhotoSource(source)
     setUsingGalleryPhoto(false)
     setAnalysis(null)
+    setForm((current) => ({ ...current, rescue_discount_enabled: false, rescue_price: '' }))
     setError('')
   }
 
@@ -124,8 +124,8 @@ export default function NewBatch() {
       setPhotoSource('MANUAL')
       setUsingGalleryPhoto(false)
       setAnalysis(null)
+      setForm((current) => ({ ...current, rescue_discount_enabled: false, rescue_price: '' }))
       if (!form.iot_node_id) set('iot_node_id', String(cam.id))
-      if (cam.crop_type && cam.crop_type !== form.crop_type) set('crop_type', cam.crop_type)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -139,14 +139,9 @@ export default function NewBatch() {
     setImagePreview(null)
     setUsingGalleryPhoto(false)
     setAnalysis(null)
+    setForm((current) => ({ ...current, rescue_discount_enabled: false, rescue_price: '' }))
     setError('')
     fileInputRef.current?.click()
-  }
-
-  const changeCrop = (crop) => {
-    // the AI result depends on the selected crop, so a new crop needs a new analysis
-    set('crop_type', crop)
-    setAnalysis(null)
   }
 
   const getFreshnessDistribution = (percent) => {
@@ -158,9 +153,8 @@ export default function NewBatch() {
   }
 
   /** Step 2–3: ESP32-CAM / upload → backend analyzes freshness */
-  const runAnalysis = async (cropOverride) => {
+  const runAnalysis = async () => {
     if (usingGalleryPhoto) return
-    const crop = typeof cropOverride === 'string' ? cropOverride : form.crop_type
     if (!imageFile) {
       setError('Capture or upload a product image first (ESP32-CAM).')
       return
@@ -169,7 +163,7 @@ export default function NewBatch() {
     setError('')
     try {
       const selectedDevice = nodes.find((node) => String(node.id) === String(form.iot_node_id))
-      const result = await deviceApi.analyzePhoto(imageFile, crop, {
+      const result = await deviceApi.analyzePhoto(imageFile, {
         source: photoSource,
         deviceId: selectedDevice && !isSensor(selectedDevice) ? selectedDevice.id : null,
       })
@@ -201,13 +195,12 @@ export default function NewBatch() {
       setError(BATCH_DEADLINE_EXPIRED)
       return
     }
-    const detectedCrop = String(analysis.detected_crop || '').toUpperCase()
-    if (analysis.detected !== true || isNoVegetable(analysis) || !detectedCrop) {
+    if (analysis.detected !== true || isNoVegetable(analysis) || !recognizedCrop) {
       setError(`${analysis.message || NO_VEGETABLE_TEXT}. A supported vegetable must be clearly recognized before saving.`)
       return
     }
-    if (analysis.crop_mismatch || detectedCrop !== form.crop_type) {
-      setError('The AI-recognized vegetable does not match the selected crop. Correct the crop or retake and analyze the photo again.')
+    if (analysis.crop_mismatch) {
+      setError('Retake this photo to run automatic crop detection.')
       return
     }
     if (analysis.low_confidence) {
@@ -228,7 +221,7 @@ export default function NewBatch() {
         imageUrl = await publishProductPhoto(supabase, imageFile, user?.id)
       }
       // Use the known harvest time when provided; otherwise aging starts when the batch is registered.
-      const aged = daysLeftSinceHarvest(form.crop_type, harvestKnown ? form.harvest_datetime : new Date())
+      const aged = daysLeftSinceHarvest(detectedCrop, harvestKnown ? form.harvest_datetime : new Date())
       const days = freshness?.days_to_spoil != null ? Math.min(Number(freshness.days_to_spoil), aged.days) : aged.days
       const status = worseStatus(freshness?.freshness_status || 'GREEN', statusFromDays(days))
       const percent = Math.min(freshness?.freshness_percent ?? 100, Math.round((days / aged.baseline) * 100))
@@ -243,8 +236,8 @@ export default function NewBatch() {
         iot_node_id: null,
         harvest_datetime: harvestKnown ? new Date(form.harvest_datetime).toISOString() : null,
         freshness_status: status,
-        freshness_percent: percent,
-        predicted_shelf_life: days,
+        freshness_percent: Math.max(0, percent),
+        predicted_shelf_life: Math.max(0, days).toFixed(2),
         source_scan_id: freshness?.id,
         image_url: imageUrl || '',
         is_listed: status !== 'RED',
@@ -252,7 +245,7 @@ export default function NewBatch() {
       const selectedDevice = nodes.find((node) => String(node.id) === String(form.iot_node_id))
       if (status !== 'RED' && selectedDevice && !isSensor(selectedDevice)) {
         try {
-          await deviceApi.updateDevice(form.iot_node_id, { product_id: batch.id, crop_type: form.crop_type })
+          await deviceApi.updateDevice(form.iot_node_id, { product_id: batch.id })
         } catch (err) {
           console.warn('Could not link camera to batch', err)
         }
@@ -300,15 +293,17 @@ export default function NewBatch() {
 
   const noVeg = !!analysis && isNoVegetable(analysis)
   const detectedCrop = String(analysis?.detected_crop || '').toUpperCase()
-  const mismatch = !!analysis && !noVeg && (!!analysis.crop_mismatch || (detectedCrop && detectedCrop !== form.crop_type))
+  const recognizedCrop = CROP_LABELS[detectedCrop] && detectedCrop !== 'ALL'
+  const mismatch = !!analysis && !noVeg && !!analysis.crop_mismatch
   const lowConfidence = !!analysis && !noVeg && !mismatch && !!analysis.low_confidence
-  const unrecognized = !!analysis && !noVeg && (!analysis.detected || !detectedCrop)
+  const unrecognized = !!analysis && !noVeg && (!analysis.detected || !recognizedCrop)
   const rejectedPhoto = noVeg || mismatch || lowConfidence || unrecognized
   const usable = analysis && !rejectedPhoto ? analysis : null
 
-  const previewStatus = usable
-    ? worseStatus(usable.freshness_status, statusFromDays(Math.min(Number(usable.days_to_spoil ?? 99), daysLeftSinceHarvest(form.crop_type, harvestKnown ? form.harvest_datetime : new Date()).days)))
+  const previewDays = usable
+    ? Math.min(Number(usable.days_to_spoil ?? 99), daysLeftSinceHarvest(detectedCrop, harvestKnown ? form.harvest_datetime : new Date()).days)
     : null
+  const previewStatus = usable ? worseStatus(usable.freshness_status, statusFromDays(previewDays)) : null
   const regularTotal = (Number(form.base_price_per_kg) * Number(form.quantity_kg)).toFixed(2)
 
   const freshnessDistribution = usable ? getFreshnessDistribution(usable.freshness_percent) : null
@@ -330,13 +325,9 @@ export default function NewBatch() {
             <li><span aria-hidden="true">4</span>Save &amp; list</li>
           </ol>
 
-          <div className="input-group">
-            <label>Crop Type</label>
-            <select value={form.crop_type} onChange={(e) => changeCrop(e.target.value)} disabled={usingGalleryPhoto}>
-              <option value="EGGPLANT">Eggplant</option>
-              <option value="CUCUMBER">Cucumber</option>
-              <option value="CARROT">Carrot</option>
-            </select>
+          <div className="panel-benchmark" role="status">
+            <strong>{usable ? 'Detected crop: ' + CROP_LABELS[detectedCrop] : 'Automatic crop detection'}</strong>
+            {!usable && <span>Scan one eggplant, cucumber, or carrot to identify the crop.</span>}
           </div>
           <div className="input-group">
             <label>Quantity (kg)</label>
@@ -345,9 +336,9 @@ export default function NewBatch() {
           <div className="input-group">
             <label>Base Price per kg (₱)</label>
             <input type="number" min="0" step="0.01" value={form.base_price_per_kg} onChange={(e) => set('base_price_per_kg', e.target.value)} required />
-            <BenchmarkReference crop={form.crop_type} />
+            {usable && <BenchmarkReference crop={detectedCrop} />}
           </div>
-          <RescueDiscountFields atRisk={previewStatus === 'AMBER'} currentPrice={regularTotal}
+          <RescueDiscountFields atRisk={previewStatus === 'AMBER'} currentPrice={regularTotal} daysToSpoil={previewDays}
             inactiveHint={previewStatus ? 'Available when the batch is marked At-Risk.' : 'Analyze a product photo to check if this batch qualifies.'}
             enabled={form.rescue_discount_enabled} setEnabled={(value) => set('rescue_discount_enabled', value)}
             price={form.rescue_price} setPrice={(value) => set('rescue_price', value)} />
@@ -368,13 +359,13 @@ export default function NewBatch() {
           <div className="input-group">
             <label>Product photo (ESP32-CAM, Phone Camera, or upload)</label>
             <div className="camera-actions">
-              <button type="button" className="btn btn-outline-dark" onClick={handleCaptureClick}>
+              <button type="button" className="btn btn-outline-dark" onClick={handleCaptureClick} disabled={analyzing || camLoading}>
                 Use Phone Camera
               </button>
               <span className="camera-hint">or upload from device</span>
             </div>
             {onlineCams.length > 0 && (
-              <button type="button" className="btn btn-outline-dark cam-photo-btn" onClick={useCameraPhoto} disabled={camLoading}>
+              <button type="button" className="btn btn-outline-dark cam-photo-btn" onClick={useCameraPhoto} disabled={analyzing || camLoading}>
                 {camLoading ? 'Getting photo from camera…' : 'Use photo from my ESP32-CAM'}
               </button>
             )}
@@ -383,10 +374,11 @@ export default function NewBatch() {
               type="file"
               accept="image/*"
               capture="environment"
+              disabled={analyzing || camLoading}
               onChange={(e) => handleImage(e, 'PHONE')}
               style={{ display: 'none' }}
             />
-            <input type="file" accept="image/*" onChange={(e) => handleImage(e, 'UPLOAD')} />
+            <input type="file" accept="image/*" disabled={analyzing || camLoading} onChange={(e) => handleImage(e, 'UPLOAD')} />
             {analysis && !canCreateFromScan && !savedBatch && (
               <p className="field-hint">{BATCH_DEADLINE_EXPIRED}</p>
             )}
@@ -395,7 +387,7 @@ export default function NewBatch() {
           </div>
 
           {imageFile && !analysis && (
-            <button type="button" className="btn btn-green" onClick={() => runAnalysis()} disabled={analyzing}>
+            <button type="button" className="btn btn-green" onClick={runAnalysis} disabled={analyzing || camLoading}>
               {analyzing ? 'Analyzing freshness...' : 'Analyze Freshness (AI)'}
             </button>
           )}
@@ -410,18 +402,10 @@ export default function NewBatch() {
             </div>
           )}
 
-          {mismatch && (
+          {(mismatch || unrecognized) && (
             <div className="analysis-result card inner-card analysis-mismatch">
-              <p className="scan-warn"><AlertTriangle size={16} /> {analysis.message || `This looks like ${CROP_LABELS[analysis.detected_crop] || analysis.detected_crop}, not ${CROP_LABELS[form.crop_type]}.`}</p>
-              {usingGalleryPhoto ? (
-                <button type="button" className="btn btn-green" onClick={retakePhoto}>Retake photo</button>
-              ) : (
-                <button type="button" className="btn btn-green" disabled={analyzing}
-                  onClick={() => { const crop = analysis.detected_crop; changeCrop(crop); runAnalysis(crop) }}>
-                  Use {CROP_LABELS[analysis.detected_crop] || analysis.detected_crop}
-                </button>
-              )}
-              <p className="error-text">This photo cannot be listed under the selected crop. Correct the crop or retake the photo.</p>
+              <p className="scan-warn"><AlertTriangle size={16} /> Retake the photo to detect the crop automatically.</p>
+              <button type="button" className="btn btn-green" onClick={retakePhoto}>Retake photo</button>
             </div>
           )}
 
@@ -435,8 +419,8 @@ export default function NewBatch() {
 
           {usable && (
             <div className="analysis-result card inner-card">
-              <h4>Freshness Analysis Result</h4>
-              <StatusBadge status={usable.freshness_status} showPercent percent={usable.freshness_percent} />
+              <h4>{CROP_LABELS[detectedCrop]} freshness result</h4>
+              <StatusBadge status={previewStatus} showPercent percent={usable.freshness_percent} />
               {usable.processed_image_base64 && (
                 <img src={usable.processed_image_base64} alt="Analysed produce" className="image-preview" />
               )}
@@ -458,7 +442,7 @@ export default function NewBatch() {
               {usable.low_confidence && (
                 <p className="error-text">Low confidence: retake the photo with one vegetable in clear view.</p>
               )}
-              <p>Days to spoil: <strong>{formatDays(usable.days_to_spoil)}</strong></p>
+              <p>Days to spoil: <strong>{formatDays(previewDays)}</strong></p>
               <p>ML confidence: <strong>{confidencePct(usable.ml_confidence)}</strong></p>
             </div>
           )}
@@ -482,7 +466,7 @@ export default function NewBatch() {
 
           {error && <p className="error-text">{error}</p>}
           <button type="submit" className="btn btn-green" disabled={!!savedBatch || loading || analyzing || !imageFile || !analysis || rejectedPhoto || !canCreateFromScan}>
-            {loading ? 'Saving batch...' : !imageFile ? 'Photo required to save' : !analysis ? 'Analyze photo before saving' : rejectedPhoto ? 'Retake or correct the photo' : !canCreateFromScan ? 'New scan required' : previewStatus !== 'RED' ? 'Save batch & list' : 'Save batch to inventory'}
+            {loading ? 'Saving batch...' : !imageFile ? 'Photo required to save' : !analysis ? 'Analyze photo before saving' : rejectedPhoto ? 'Retake the photo' : !canCreateFromScan ? 'New scan required' : previewStatus !== 'RED' ? 'Save batch & list' : 'Save batch to inventory'}
           </button>
           {savedBatch && (
             <div className="publish-recovery">

@@ -217,11 +217,10 @@ export const deviceApi = {
     }
   },
 
-  async analyzePhoto(imageFile, cropType, { source = 'UPLOAD', deviceId = null, productId = null } = {}) {
+  async analyzePhoto(imageFile, { source = 'UPLOAD', deviceId = null, productId = null } = {}) {
     const headers = await authHeader()
     const form = new FormData()
     form.append('image', imageFile)
-    form.append('crop_type', cropType)
     form.append('source', source)
     if (deviceId != null) form.append('device_id', String(deviceId))
     if (productId != null) form.append('product_id', String(productId))

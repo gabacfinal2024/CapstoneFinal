@@ -146,7 +146,7 @@ def device_json(request, d):
             for m in monitors
         ],
         'monitors_needed': max(0, MIN_MONITORS - watchers),
-        'id': d.id, 'operator_id': d.operator_id, 'kind': d.kind, 'name': d.name, 'stall_location': d.stall_location, 'crop_type': d.crop_type,
+        'id': d.id, 'operator_id': d.operator_id, 'kind': d.kind, 'name': d.name, 'stall_location': d.stall_location, 'crop_type': 'ALL',
         'product_id': d.product_id, 'mac': d.mac, 'ip': d.ip, 'fw_version': d.fw_version,
         'wifi_ssid': d.wifi_ssid, 'rssi': d.rssi, 'online': d.online, 'last_seen': d.last_seen,
         'auto_scan': d.auto_scan, 'scan_mode': d.scan_mode, 'capture_times': d.times(),
@@ -203,9 +203,6 @@ class PairingCreateView(OperatorView):
         kind = str(request.data.get('kind') or 'CAMERA').upper()
         if kind not in dict(Device.KINDS):
             raise ValidationError({'kind': 'Choose CAMERA or SENSOR.'})
-        crop = str(request.data.get('crop_type') or 'EGGPLANT').upper()
-        if crop not in CROPS:
-            raise ValidationError({'crop_type': 'Choose ALL, EGGPLANT, CUCUMBER or CARROT.'})
         operator_id = request.user.id
         stall_location = str(request.data.get('stall_location') or '')[:100]
         if request.user.role == 'ADMIN':
@@ -236,7 +233,7 @@ class PairingCreateView(OperatorView):
             name=str(request.data.get('name') or 'Stall Camera')[:100],
             stall_location=stall_location,
             kind=kind,
-            crop_type=crop,
+            crop_type='ALL',
             expires_at=timezone.now() + PAIRING_TTL,
         )
         return Response({
@@ -333,9 +330,7 @@ class DeviceDetailView(OperatorView):
         device = self.get_device(request, pk)
         data = {k: v for k, v in request.data.items() if k in self.EDITABLE}
         if 'crop_type' in data:
-            data['crop_type'] = str(data['crop_type']).upper()
-            if data['crop_type'] not in CROPS:
-                raise ValidationError({'crop_type': 'Choose ALL, EGGPLANT, CUCUMBER or CARROT.'})
+            data['crop_type'] = 'ALL'
         if 'scan_interval_s' in data:
             data['scan_interval_s'] = max(15, min(86400, int(data['scan_interval_s'])))
         if 'dht_pin' in data:
@@ -645,7 +640,7 @@ class DeviceClaimView(APIView):
             except (TypeError, ValueError):
                 device.dht_pin = 4
         device.stall_location = pairing.stall_location or device.stall_location
-        device.crop_type = 'ALL' if device.kind == 'SENSOR' else pairing.crop_type
+        device.crop_type = 'ALL'
         device.device_token = Device.generate_token()
         device.fw_version = str(request.data.get('fw', ''))[:32]
         device.wifi_ssid = str(request.data.get('wifi_ssid', ''))[:64]
@@ -893,7 +888,7 @@ def gallery_listing_status(scans, now):
     if linked_ids:
         linked = {
             product['id']: product for product in
-            supabase_select('products', {'id': linked_ids}, 'id,source_scan_id,created_at,is_listed')
+            supabase_select('products', {'id': linked_ids}, 'id,source_scan_id,created_at,is_listed,crop_type')
         }
     products = {product['id']: product for product in source_products}
     products.update(linked)
@@ -910,6 +905,8 @@ def gallery_listing_status(scans, now):
                 listings.setdefault(product_id, 'PREVIOUSLY_LISTED')
     for scan in scans:
         product = linked.get(scan.product_id)
+        if product and product.get('crop_type') not in (None, scan.detected_crop):
+            continue
         if scan.id not in sources and product and (
             product['id'] in listings or is_source_attachment(scan, product)
         ):
@@ -936,7 +933,7 @@ def gallery_listing_status(scans, now):
     historical_sources = {row['source_scan_id']: row['product_id'] for row in history if row['source_scan_id']}
     for scan in scans:
         product_id = historical_sources.get(scan.id)
-        if product_id is None and scan.product_id in listings:
+        if product_id is None and scan.product_id in listings and scan.product_id not in linked:
             product_id = scan.product_id
         if product_id is not None:
             sources.setdefault(scan.id, product_id)
@@ -1129,9 +1126,7 @@ class OperatorPhotoAnalyzeView(APIView):
         if image.size > 10 * 1024 * 1024:
             raise ValidationError({'image': 'Choose a photo smaller than 10 MB.'})
 
-        crop = str(request.data.get('crop_type') or 'EGGPLANT').upper()
-        if crop not in CROPS:
-            raise ValidationError({'crop_type': 'Choose eggplant, cucumber or carrot.'})
+        expected_crop = None
         source = str(request.data.get('source') or 'UPLOAD').upper()
         if source not in ('PHONE', 'UPLOAD', 'MANUAL'):
             raise ValidationError({'source': 'Choose PHONE, UPLOAD or MANUAL.'})
@@ -1155,7 +1150,11 @@ class OperatorPhotoAnalyzeView(APIView):
             if not products or products[0].get('operator_id') != request.user.id:
                 raise NotFound('Batch not found.')
 
-        scan = run_scan(image.read(), device, source, crop, request.user.id, product_id)
+            expected_crop = products[0].get('crop_type')
+        else:
+            product_id = None
+
+        scan = run_scan(image.read(), device, source, expected_crop, request.user.id, product_id)
         return Response(gallery_json(request, scan), status=status.HTTP_201_CREATED)
 
 
@@ -1169,18 +1168,20 @@ class BatchPhotosView(APIView):
             Q(device__in=visible_devices(request.user)) | Q(operator_id=request.user.id)
         )
         batch_scans = Q(product_id=product_id) | Q(device__product_id=product_id)
+        crop_type = None
         if has_service_key():
             try:
-                products = supabase_select('products', {'id': product_id}, select='source_scan_id')
+                products = supabase_select('products', {'id': product_id}, select='source_scan_id,crop_type')
+                if products:
+                    crop_type = products[0].get('crop_type')
                 if products and products[0].get('source_scan_id'):
                     batch_scans |= Q(id=products[0]['source_scan_id'])
             except Exception:
                 log.warning('Could not load the source photo for batch %s', product_id, exc_info=True)
-        scans = (DeviceScan.objects.filter(scopes)
-                 .filter(batch_scans)
-                 .filter(detected=True, crop_mismatch=False, image__gt='')
-                 .select_related('device').order_by('-pk')[:200])
-        return Response([gallery_json(request, s) for s in scans])
+        scans = DeviceScan.objects.filter(scopes, batch_scans, detected=True, crop_mismatch=False, image__gt='')
+        if crop_type:
+            scans = scans.filter(crop_type='CARROT' if crop_type == 'CARROTS' else crop_type)
+        return Response([gallery_json(request, s) for s in scans.select_related('device').order_by('-pk')[:200]])
 
 
 class StallConditionsView(APIView):

@@ -263,7 +263,7 @@ class Device(models.Model):
 
     def config(self):
         return {
-            'crop_type': self.crop_type,
+            'crop_type': 'ALL',
             # in 'schedule' mode the server sends scan commands at the capture times itself
             'auto_scan': self.auto_scan and self.scan_mode == 'interval',
             'scan_interval_s': self.scan_interval_s,

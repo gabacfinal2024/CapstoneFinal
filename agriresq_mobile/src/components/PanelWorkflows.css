@@ -50,4 +50,20 @@
 .panel-benchmark-links { display: flex; flex-wrap: wrap; column-gap: 0.85rem; row-gap: 0.2rem; margin-top: 0.3rem; }
 .panel-rescue-discount { padding: 0.7rem 0.85rem; border: 1px solid #dce6e1; border-radius: 0.45rem; }
 .panel-rescue-discount small { color: #52675c; }
+.panel-discount-options { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.panel-discount-options button {
+  display: grid;
+  align-content: center;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid #c5d4cc;
+  border-radius: 0.45rem;
+  background: #fff;
+  color: #21372e;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.panel-discount-options button[aria-pressed="true"] { border-color: #18674d; background: #e8f4ed; }
+.panel-discount-options button small { font-size: 0.7rem; font-weight: 500; }
 .panel-error { color: #992528; }

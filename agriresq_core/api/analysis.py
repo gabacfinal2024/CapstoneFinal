@@ -28,13 +28,16 @@ MODEL_METRICS = {'accuracy': 0.912, 'macro_f1': 0.844, 'target_accepted': 0.993,
                  'non_target_rejected_seen': 0.992, 'non_target_rejected_unseen': 0.892, 'test_images': 1183}
 
 
-def accepted_scans(product_id, now=None):
+def accepted_scans(product_id, now=None, *, crop_type=None):
     """Newest-first scans of this batch the model was sure enough about: a real eggplant, cucumber or carrot of the
     expected crop, accepted by the open-set check, and not flagged low confidence."""
     now = now or timezone.now()
-    return list(DeviceScan.objects.filter(
+    scans = DeviceScan.objects.filter(
         product_id=product_id, detected=True, crop_mismatch=False, low_confidence=False,
-        created_at__gte=now - WINDOW).order_by('-created_at', '-pk')[:MAX_SCANS])
+        created_at__gte=now - WINDOW)
+    if crop_type:
+        scans = scans.filter(crop_type='CARROT' if crop_type == 'CARROTS' else crop_type)
+    return list(scans.order_by('-created_at', '-pk')[:MAX_SCANS])
 
 
 def camera_summary(scans):
@@ -90,7 +93,7 @@ def batch_analysis(product, climate=None, now=None, full=False):
     """The analysis payload for one product row (Supabase) and its latest paired climate row (or None).
     `full` adds the sensor-derived part (temperature, humidity, VPD, CHU); without it nothing raw is revealed."""
     now = now or timezone.now()
-    scans = accepted_scans(product['id'], now)
+    scans = accepted_scans(product['id'], now, crop_type=product.get('crop_type'))
     cam = camera_summary(scans)
     status = product.get('freshness_status') or 'GREEN'
     level, agreement = trust_level(cam, status)

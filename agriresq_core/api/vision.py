@@ -76,7 +76,7 @@ def eta_days(state, confidence, crop, freshness_pct):
     return (baseline * Decimal(str(freshness_pct)) / 100).quantize(Decimal('0.1'))
 
 
-def analyze_image(image_bytes: bytes, crop_type: str | None = 'EGGPLANT') -> tuple[dict, Image.Image]:
+def analyze_image(image_bytes: bytes, crop_type: str | None = 'ALL') -> tuple[dict, Image.Image]:
     """Run the CNN. Returns (result dict, annotated PIL image)."""
     image = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert('RGB')
     crop_type = {'CARROTS': 'CARROT'}.get((crop_type or '').upper(), (crop_type or '').upper())
@@ -114,7 +114,7 @@ def analyze_image(image_bytes: bytes, crop_type: str | None = 'EGGPLANT') -> tup
     return result, _annotate(image, 'AMBER' if pred['crop_mismatch'] else status, label)
 
 
-def analyze_crop_image(image_bytes: bytes, crop_type: str = 'EGGPLANT') -> dict:
+def analyze_crop_image(image_bytes: bytes, crop_type: str = 'ALL') -> dict:
     """Backwards-compatible entry point used by /api/analyze-freshness/."""
     result, annotated = analyze_image(image_bytes, crop_type)
     buf = io.BytesIO()
